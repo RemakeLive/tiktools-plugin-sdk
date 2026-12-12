@@ -65,3 +65,10 @@ The workspace `Cargo.lock` is checked in for reproducible development and CI.
 ## License
 
 [MIT](LICENSE), copyright 2026 nglmercer.
+
+## Web plugin packages
+
+- `@tiktools/plugin-sdk`: TypeScript guest helpers, the manifest schema and shared plugin ID corpus.
+- `@tiktools/plugin-ui`: Vue and DOM components, the broker client and the tour integration. TikTools retains control of the broker and supplies these modules to installed plugin frames. Packaging the SDK for authoring does not grant a plugin any additional permissions.
+
+Run `bun ci`, `bun run check:web`, then `bun run pack:web`. The resulting tarballs are versioned independently from the Rust crates. Update the app and plugin catalog to the same exact artifact revision; do not pin a moving branch. Test the packaged exports, host resource regeneration and the catalog before removing the prior pin. The app owns the host security policy; none of its runtime is published here.
