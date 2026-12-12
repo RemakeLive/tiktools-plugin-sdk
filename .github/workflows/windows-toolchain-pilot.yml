@@ -1,0 +1,122 @@
+name: Windows standalone plugin toolchain
+on:
+  push:
+    branches: [verify/standalone-toolchain-windows]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  CARGO_BUILD_JOBS: 2
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  RUST_TOOLCHAIN: 1.100.1
+jobs:
+  package:
+    name: Build and stage Remote Control without the app checkout
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: nglmercer/plugins-example-tiktools
+          ref: bad5d81bb9eb756cec2a19b5a74ab2dbadb22cd3
+          path: catalog
+          persist-credentials: false
+      - uses: TheMrMilchmann/setup-msvc-dev@b01428496a7be6ea8716337c299ffccc9fadc0c8
+        with:
+          arch: x64
+      - name: Prepare isolated build
+        run: |
+          "CARGO_HOME=D:\c" >> $env:GITHUB_ENV
+          "D:\c\bin" >> $env:GITHUB_PATH
+          rustup toolchain install $env:RUST_TOOLCHAIN --profile minimal
+      - name: Build the standalone devkit
+        run: cargo "+$env:RUST_TOOLCHAIN" build --locked -p tiktools-plugin-devkit --bin tiktools-plugin
+      - name: Build the real Remote Control backend without TikTools-app
+        working-directory: catalog
+        run: |
+          $sdk = 'https://github.com/RemakeLive/tiktools-plugin-sdk.git'
+          $rev = '88363b3eaad85ac45036e93b1074e9748df134b7'
+          $old = 'https://github.com/nglmercer/TikTools-app", rev = "a680327c8d1a86cae0568b58dad7fae82de3ffd9'
+          $new = "$sdk`", rev = `"$rev"
+          $manifest = Get-Content Cargo.toml -Raw
+          if ([regex]::Matches($manifest, [regex]::Escape($old)).Count -ne 2) { throw 'Expected exactly two Rust SDK pins' }
+          [IO.File]::WriteAllText((Resolve-Path Cargo.toml), $manifest.Replace($old, $new))
+          Copy-Item ../verification/catalog.Cargo.lock Cargo.lock -Force
+          $metadata = cargo "+$env:RUST_TOOLCHAIN" metadata --locked --format-version 1 --filter-platform x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0 -or ($metadata -join '') -match 'git\+https://github.com/(nglmercer|RemakeLive)/TikTools-app') { throw 'Catalog depends on the app checkout' }
+          cargo "+$env:RUST_TOOLCHAIN" build --locked -p tiktools-remote-control-plugin
+      - name: Package the executable and compile Vue and CSS
+        run: |
+          $tool = Join-Path $PWD target/debug/tiktools-plugin.exe
+          $entry = Join-Path $PWD catalog/target/debug/tiktools-remote-control-plugin.exe
+          & $tool pack catalog/plugins/remote-control --entry $entry --target win32-x64-msvc --out-dir evidence
+          if ($LASTEXITCODE -ne 0) { throw 'Pack failed' }
+          & $tool dev stage catalog/plugins/remote-control --entry $entry --into stage
+          if ($LASTEXITCODE -ne 0) { throw 'Stage failed' }
+          $cache = 'stage/tiktools.remote-control/.devcache'
+          foreach ($file in @('sfc/ui/src/App.vue.js', 'sfc.css', 'style.css')) {
+            if (!(Test-Path "$cache/$file" -PathType Leaf)) { throw "Missing $file" }
+          }
+          $archive = Get-Item evidence/tiktools.remote-control-1.0.0-win32-x64-msvc.plugin
+          $hash = (Get-FileHash $archive -Algorithm SHA256).Hash
+          Set-Content evidence/SHA256.txt "$hash  $($archive.Name)"
+          Write-Host $hash
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: unsigned-remote-control-win64
+          path: evidence
+          if-no-files-found: error
+  host:
+    name: Build pinned Windows TikTools host for acceptance
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: RemakeLive/TikTools-app
+          ref: 21ec46233aaf82631f0620490907173e7e293542
+          persist-credentials: false
+      - uses: TheMrMilchmann/setup-msvc-dev@b01428496a7be6ea8716337c299ffccc9fadc0c8
+        with:
+          arch: x64
+      - name: Prepare tools
+        run: |
+          "CARGO_HOME=D:\c" >> $env:GITHUB_ENV
+          "D:\c\bin" >> $env:GITHUB_PATH
+          rustup toolchain install $env:RUST_TOOLCHAIN --profile minimal
+          choco install strawberryperl --no-progress -y
+      - name: Build hosted CLI
+        run: node scripts/cargo-with-linker.mjs "+$env:RUST_TOOLCHAIN" build --locked -p tiktools-cli
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: tiktools-windows-cli
+          path: target/debug/tiktools.exe
+          if-no-files-found: error
+  smoke:
+    name: Install and run Remote Control in a fresh Windows profile
+    needs: [package, host]
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: unsigned-remote-control-win64
+          path: plugin
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: tiktools-windows-cli
+          path: host
+      - name: Read-only status over stdio, with no login or network listener
+        run: python verification/smoke.py host/tiktools.exe plugin/tiktools.remote-control-1.0.0-win32-x64-msvc.plugin evidence.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-acceptance-evidence
+          path: evidence.json
+          if-no-files-found: error
