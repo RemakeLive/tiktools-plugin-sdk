@@ -8,19 +8,35 @@ The pilot covers authoring and pack/stage only. Installing packages, interpretin
 
 Once the workflow is on the default branch, run **Standalone toolchain pilot** manually from Actions. Opening or updating a pull request does not start it. The Linux x86-64 and native Windows x64 jobs are capped at 10 minutes each and upload two JSON evidence files per target, not binaries. The host checkout happens only after the package is created.
 
-For a local rerun, the workflow pins a [standalone toolchain snapshot](https://github.com/RemakeLive/tiktools-plugin-sdk/tree/681c3da3503bd5e654d4a6e2fd2ab3383308ee14), [catalog revision](https://github.com/nglmercer/plugins-example-tiktools/tree/bad5d81bb9eb756cec2a19b5a74ab2dbadb22cd3), and [host revision](https://github.com/RemakeLive/TikTools-app/tree/21ec46233aaf82631f0620490907173e7e293542). Check out those three commits separately, install Rust 1.100.1 and Python 3.9+, and use the commands below. On Windows, use the MSVC x64 shell and a short build path. Use a new output directory on each invocation.
+For a local rerun, the workflow pins a [standalone toolchain snapshot](https://github.com/RemakeLive/tiktools-plugin-sdk/tree/681c3da3503bd5e654d4a6e2fd2ab3383308ee14), [catalog revision](https://github.com/nglmercer/plugins-example-tiktools/tree/bad5d81bb9eb756cec2a19b5a74ab2dbadb22cd3), and [host revision](https://github.com/RemakeLive/TikTools-app/tree/21ec46233aaf82631f0620490907173e7e293542). Check out those three commits separately, install Rust 1.100.1 and Python 3.9+, and use the commands below. On Windows, open Git Bash from the MSVC x64 Developer Command Prompt and choose a short build path. The script selects the absolute MSVC linker instead of Git Bash’s `link.exe`. Use a new output directory on each invocation.
 
 ```bash
-set -e
-output=$(mktemp -d "${TMPDIR:-/tmp}/tt-pilot.XXXXXX")
+set -eu
+case "$(python -c 'import sys; print(sys.platform)')" in
+  linux)
+    target=linux-x64-gnu
+    suffix=
+    ;;
+  win32)
+    vc_tools=$(cygpath -u "${VCToolsInstallDir:?Start Git Bash from the MSVC x64 Developer Command Prompt}")
+    linker="$vc_tools/bin/Hostx64/x64/link.exe"
+    test -f "$linker" || { echo "MSVC linker not found at $linker" >&2; exit 1; }
+    export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER="$(cygpath -w "$linker")"
+    target=win32-x64-msvc
+    suffix=.exe
+    ;;
+  *) echo 'Supported pilot platforms: Linux and native Windows.' >&2; exit 1 ;;
+esac
+workspace=$(mktemp -d "${TMPDIR:-/tmp}/tt-pilot.XXXXXX")
+output="$workspace/output" # package.py creates this child directory
 python verification/standalone-toolchain/package.py --toolchain ../pilot-toolchain --catalog ../pilot-catalog --output "$output"
 (cd ../pilot-host && node scripts/cargo-with-linker.mjs +1.100.1 build --locked -p tiktools-cli)
-python verification/standalone-toolchain/smoke.py ../pilot-host/target/debug/tiktools "$output/tiktools.remote-control-1.0.0-linux-x64-gnu.plugin" "$output/runtime-evidence.json"
+python verification/standalone-toolchain/smoke.py "../pilot-host/target/debug/tiktools$suffix" "$output/tiktools.remote-control-1.0.0-$target.plugin" "$output/runtime-evidence.json"
 ```
 
 Run this as one Bash script. Do not run the smoke command if packaging or staging fails; a partially produced archive is not valid pilot evidence.
 
-On Windows, use the archive ending in `-win32-x64-msvc.plugin` and the host executable ending in `.exe`. See the workflow for host system dependencies. The package step copies the catalog to temporary storage, replaces only the two Rust SDK pins, uses the replacement lockfile from the proof snapshot, and verifies the locked dependency graph contains no TikTools-app source. It does not modify either source checkout. All profiling is limited to these representative authoring commands.
+See the workflow for host system dependencies. The package step copies the catalog to temporary storage, replaces only the two Rust SDK pins, uses the replacement lockfile from the proof snapshot, and verifies the locked dependency graph contains no TikTools-app source. It does not modify either source checkout. All profiling is limited to these representative authoring commands.
 
 ## What the evidence proves
 
