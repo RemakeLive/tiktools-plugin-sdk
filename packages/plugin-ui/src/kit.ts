@@ -64,8 +64,8 @@ export interface PluginUiKitContext {
   settings: PluginKitSettings;
   saveSettings?: (values: PluginKitSettings) => void | Promise<unknown>;
   executeAction?: (actionType: string, config: PluginKitConfig) => void | Promise<unknown>;
-  startTour?: (id: string) => void;
-  emit?: (event: string, payload: PluginKitConfig) => void;
+  startTour?: (id: string) => void | Promise<unknown>;
+  emit?: (event: string, payload: PluginKitConfig) => void | Promise<unknown>;
 }
 
 export interface PluginUiKitHandle {
@@ -120,12 +120,6 @@ function assertKey(key: string | undefined, required = false): void {
   if (!validKey(key, required)) throw new Error(`invalid plugin UI key \`${key ?? '(missing)'}\``);
 }
 
-function validateBinding(bind: string): void {
-  if (!bind.startsWith('settings.') || bind.length <= 'settings.'.length || bind.includes('__proto__')) {
-    throw new Error(`invalid plugin UI binding \`${bind}\``);
-  }
-}
-
 function validateNodes(nodes: PluginKitNode[], keys = new Set<string>()): void {
   for (const node of nodes) {
     assertKey(node.key);
@@ -133,7 +127,7 @@ function validateNodes(nodes: PluginKitNode[], keys = new Set<string>()): void {
       if (keys.has(node.key)) throw new Error(`duplicate plugin UI key \`${node.key}\``);
       keys.add(node.key);
     }
-    if ('bind' in node) validateBinding(node.bind);
+    if ('bind' in node) pathSegments(node.bind);
     if ((node.type === 'input' || node.type === 'textarea' || node.type === 'select' || node.type === 'checkbox' || node.type === 'range' || node.type === 'button') && !node.key) {
       throw new Error(`${node.type} nodes need a stable key`);
     }
@@ -169,8 +163,11 @@ function readPath(source: PluginKitSettings, binding: string): unknown {
 }
 
 function pathSegments(binding: string): string[] {
-  const segments = binding.slice('settings.'.length).split('.');
-  if (segments.some((segment) => segment === '__proto__' || segment === 'constructor' || segment === 'prototype')) {
+  const prefix = 'settings.';
+  if (!binding.startsWith(prefix)) throw new Error(`invalid plugin UI binding \`${binding}\``);
+  const segments = binding.slice(prefix.length).split('.');
+  if (segments.some((segment) => !segment)) throw new Error(`invalid plugin UI binding \`${binding}\``);
+  if (segments.some((segment) => segment.includes('__proto__') || segment === 'constructor' || segment === 'prototype')) {
     throw new Error(`unsafe settings path \`${binding}\``);
   }
   return segments;
@@ -280,7 +277,11 @@ export function renderPluginUi(
     if (dialog?.open) dialog.close();
   }
 
-  async function runAction(node: Extract<PluginKitNode, { type: 'button' }>, button: HTMLButtonElement): Promise<void> {
+  async function runAction(
+    node: Extract<PluginKitNode, { type: 'button' }>,
+    button: HTMLButtonElement,
+    feedback: HTMLElement,
+  ): Promise<void> {
     const action = node.action ?? { type: 'emit', event: node.key } satisfies PluginKitAction;
     button.disabled = true;
     try {
@@ -288,8 +289,18 @@ export function renderPluginUi(
       if (action.type === 'execute-action') await context.executeAction?.(action.actionType, action.config ?? {});
       if (action.type === 'open-modal') openModal(action.target);
       if (action.type === 'close-modal') closeModal(action.target);
-      if (action.type === 'start-tour') context.startTour?.(action.id);
-      if (action.type === 'emit') context.emit?.(action.event, action.payload ?? {});
+      if (action.type === 'start-tour') await context.startTour?.(action.id);
+      if (action.type === 'emit') await context.emit?.(action.event, action.payload ?? {});
+      feedback.textContent = '';
+      feedback.remove();
+      button.removeAttribute('aria-describedby');
+    } catch (error) {
+      if (root.contains(button)) {
+        // Attach the live region before updating it so the failure is announced.
+        if (!feedback.parentElement) button.insertAdjacentElement('afterend', feedback);
+        feedback.textContent = error instanceof Error && error.message ? error.message : 'Plugin action failed';
+        button.setAttribute('aria-describedby', feedback.id);
+      }
     } finally {
       button.disabled = false;
     }
@@ -412,7 +423,10 @@ export function renderPluginUi(
         const button = element('button', node.variant === 'primary' ? BUTTON_PRIMARY_CLASSES : node.variant === 'danger' ? BUTTON_DANGER_CLASSES : BUTTON_CLASSES, node.title ?? node.label ?? node.key);
         button.type = 'button';
         button.id = node.key;
-        button.addEventListener('click', () => void runAction(node, button));
+        const feedback = element('p', STATUS_ERROR_CLASSES);
+        feedback.id = generatedId('action-error', node.key);
+        feedback.setAttribute('role', 'alert');
+        button.addEventListener('click', () => void runAction(node, button, feedback));
         return button;
       }
       case 'tabs': {

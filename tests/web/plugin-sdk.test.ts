@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import Ajv2020 from 'ajv/dist/2020.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -127,4 +128,22 @@ test('the manifest schema accepts host UI defaults and changelog extension varia
   const suffix = new RegExp(schema.properties.changelog.pattern);
   expect(['CHANGELOG.md', 'CHANGELOG.MD', 'changes.Md'].every((name) => suffix.test(name))).toBe(true);
   expect(suffix.test('CHANGELOG.md.bak')).toBe(false);
+});
+
+
+test('manifest validation permits entry-less declarative plugins and portable targets only where supported', () => {
+  const schemaPath = join(import.meta.dir, '..', '..', 'packages', 'plugin-sdk', 'plugin.schema.json');
+  const schema = JSON.parse(readFileSync(schemaPath, 'utf8'));
+  const check = new Ajv2020({ strictRequired: false }).compile(schema);
+  const base = { schemaVersion: 3, id: 'acme.demo', name: 'Demo', version: '1.0.0' };
+  const declarative = { ...base, runtime: 'declarative' };
+  expect(check(declarative)).toBe(true);
+  expect(check({ ...declarative, entry: '', targets: ['linux', 'darwin', 'win32'] })).toBe(true);
+  expect(check({ ...declarative, targets: ['linux-x64-gnu', 'darwin-arm64-darwin', 'win32-arm64-msvc'] })).toBe(true);
+  expect(check({ ...declarative, targets: ['linux-anywhere'] })).toBe(false);
+  for (const runtime of ['native', 'process', 'napi-vm', 'wasm']) {
+    expect(check({ ...base, runtime })).toBe(false);
+    expect(check({ ...base, runtime, entry: '' })).toBe(false);
+    expect(check({ ...base, runtime, entry: 'dist/plugin' })).toBe(true);
+  }
 });

@@ -271,6 +271,7 @@ function iframeFixture() {
   const requests: Array<Record<string, unknown>> = [];
   const parent = { postMessage: (message: Record<string, unknown>) => requests.push(message) };
   const listeners = new Set<BrokerMessageListener>();
+  const replied = new Set<string>();
   installWindow({
     parent,
     addEventListener: (_name, listener) => { listeners.add(listener); },
@@ -281,10 +282,12 @@ function iframeFixture() {
   };
   return {
     requests,
-    respond(method: string, result: unknown) {
-      const id = requests.find((request) => request.method === method)?.id;
+    respond(method: string, result: unknown, ok = true) {
+      const request = requests.find((entry) => entry.method === method && typeof entry.id === 'string' && !replied.has(entry.id));
+      const id = request?.id;
       if (typeof id !== 'string') throw new Error(`No request for ${method}`);
-      dispatch({ id, result, ok: true });
+      replied.add(id);
+      dispatch({ id, result, ok });
     },
     event: (event: string, data: unknown) => dispatch({ event, data }),
   };
@@ -305,21 +308,73 @@ test('each iframe request resolves with its own response across instances', asyn
   second.dispose();
 });
 
-test('iframe disposal unsubscribes once when the last client leaves a shared topic', () => {
+function subscribeMethods(host: ReturnType<typeof iframeFixture>): unknown[] {
+  return host.requests.map((request) => request.method);
+}
+
+test('both broker module URLs share one acknowledged host topic in the frame', async () => {
   const host = iframeFixture();
   const first = createBrokerClient();
-  const second = createBrokerClient();
+  const otherUrl = '../../packages/plugin-ui/src/broker.ts?legacy-copy';
+  const { createBrokerClient: createOther } = await import(otherUrl) as typeof import('../../packages/plugin-ui/src/broker.ts');
+  const second = createOther();
+  expect(second).not.toBeInstanceOf(PluginBroker);
   const values: unknown[] = [];
   const cleanup = first.subscribe('plugin.status', () => values.push('first'));
   second.subscribe('plugin.status', (value) => values.push(value));
   first.dispose();
   cleanup();
-  expect(host.requests.map((request) => request.method)).toEqual(['events.subscribe']);
+  expect(subscribeMethods(host)).toEqual(['events.subscribe']);
+  host.respond('events.subscribe', true);
   host.event('plugin.status', 'second');
   expect(values).toEqual(['second']);
   second.dispose();
   second.dispose();
-  expect(host.requests.map((request) => request.method)).toEqual(['events.subscribe', 'events.unsubscribe']);
+  expect(subscribeMethods(host)).toEqual(['events.subscribe', 'events.unsubscribe']);
+  host.respond('events.unsubscribe', true);
+});
+
+test('a second client retries when the first host subscription was rejected', () => {
+  const host = iframeFixture();
+  const first = createBrokerClient();
+  const second = createBrokerClient();
+  const values: unknown[] = [];
+  first.subscribe('plugin.status', (value) => values.push(value));
+  host.respond('events.subscribe', false, false);
+  second.subscribe('plugin.status', (value) => values.push(value));
+  expect(subscribeMethods(host)).toEqual(['events.subscribe', 'events.subscribe']);
+  host.respond('events.subscribe', true);
+  host.event('plugin.status', 'ready');
+  expect(values).toEqual(['ready', 'ready']);
+  first.dispose();
+  second.dispose();
+  host.respond('events.unsubscribe', true);
+});
+
+test('a listener joining in flight requests at most one retry', () => {
+  const host = iframeFixture();
+  const first = createBrokerClient();
+  const second = createBrokerClient();
+  first.subscribe('plugin.status', () => undefined);
+  second.subscribe('plugin.status', () => undefined);
+  expect(subscribeMethods(host)).toEqual(['events.subscribe']);
+  host.respond('events.subscribe', false, false);
+  host.respond('events.subscribe', false, false);
+  expect(subscribeMethods(host)).toEqual(['events.subscribe', 'events.subscribe']);
+  first.dispose();
+  second.dispose();
+  expect(subscribeMethods(host)).toEqual(['events.subscribe', 'events.subscribe']);
+});
+
+test('pending subscribe acknowledgments are cleaned up after the last client disposes', () => {
+  const host = iframeFixture();
+  const broker = createBrokerClient();
+  broker.subscribe('plugin.status', () => undefined);
+  broker.dispose();
+  expect(subscribeMethods(host)).toEqual(['events.subscribe']);
+  host.respond('events.subscribe', true);
+  expect(subscribeMethods(host)).toEqual(['events.subscribe', 'events.unsubscribe']);
+  host.respond('events.unsubscribe', true);
 });
 
 test('host locale and theme watchers do not publish an older initial snapshot', async () => {
@@ -328,6 +383,8 @@ test('host locale and theme watchers do not publish an older initial snapshot', 
   const values: string[] = [];
   broker.watchTheme((theme) => values.push(theme));
   broker.watchLocale((locale) => values.push(locale));
+  host.respond('events.subscribe', true);
+  host.respond('events.subscribe', true);
   host.event('host.theme', 'light');
   host.event('host.locale', 'es');
   host.respond('host.theme', 'dark');
@@ -335,4 +392,6 @@ test('host locale and theme watchers do not publish an older initial snapshot', 
   await new Promise<void>((resolve) => queueMicrotask(resolve));
   expect(values).toEqual(['light', 'es']);
   broker.dispose();
+  host.respond('events.unsubscribe', true);
+  host.respond('events.unsubscribe', true);
 });

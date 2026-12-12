@@ -3,6 +3,14 @@
   "title": "TikTools plugin manifest",
   "type": "object",
   "required": ["schemaVersion", "id", "name", "version", "runtime"],
+  "if": {
+    "required": ["runtime"],
+    "properties": { "runtime": { "not": { "const": "declarative" } } }
+  },
+  "then": {
+    "required": ["entry"],
+    "properties": { "entry": { "type": "string", "minLength": 1 } }
+  },
   "properties": {
     "$schema": { "type": "string" },
     "schemaVersion": { "enum": [2, 3] },
@@ -14,7 +22,7 @@
     "icon": { "type": "string", "pattern": "^[a-z0-9-]{1,64}$" },
     "tags": { "type": "array", "maxItems": 12, "items": { "type": "string", "pattern": "^[a-z0-9._-]{1,32}$" } },
     "runtime": { "enum": ["native", "process", "napi-vm", "declarative", "wasm"] },
-    "entry": { "type": "string", "minLength": 1 },
+    "entry": { "type": "string" },
     "apiVersion": { "type": "integer" },
     "trust": { "enum": ["trusted", "sandboxed", "untrusted"] },
     "capabilities": { "type": "array", "maxItems": 128, "items": { "type": "string", "pattern": "^\\S{1,256}$" } },
@@ -25,7 +33,7 @@
     "targets": {
       "type": "array",
       "items": {
-        "enum": ["win32-x64-msvc", "win32-arm64-msvc", "linux-x64-gnu", "linux-arm64-gnu", "darwin-x64-darwin", "darwin-arm64-darwin"]
+        "enum": ["win32", "linux", "darwin", "win32-x64-msvc", "win32-arm64-msvc", "linux-x64-gnu", "linux-arm64-gnu", "darwin-x64-darwin", "darwin-arm64-darwin"]
       }
     },
     "actionTypes": { "type": "array", "maxItems": 128, "items": { "type": "object" } },

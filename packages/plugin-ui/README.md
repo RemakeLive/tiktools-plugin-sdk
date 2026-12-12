@@ -172,7 +172,8 @@ startTour(
 );
 ```
 
-The devkit `webview-ui` template includes a complete local testbed covering
+From the root of a [TikTools app checkout](https://github.com/RemakeLive/TikTools-app),
+the devkit `webview-ui` template includes a complete local testbed covering
 hash redirection, tabs, a native modal, input/select/checkbox completion,
 automatic input/select demonstrations, keyboard controls and backward state
 restoration. Run `bun scripts/task.ts plugin-tour-testbed` and open the printed
@@ -180,8 +181,8 @@ local URL to exercise it in a sandboxed iframe with a minimal broker host;
 `--build` writes the static harness without starting the server and `--port=N`
 selects the port.
 
-The stylesheet is compiled in Rust from static class candidates. In TypeScript
-modules, declare utility strings in constants whose names end in `_CLASSES`;
+The same app checkout provides the Rust stylesheet compiler for static class
+candidates. In TypeScript modules, declare utility strings in constants whose names end in `_CLASSES`;
 in Vue/HTML templates, static `class` attributes and static string literals in
 `:class`/`v-bind:class` bindings are scanned. Run
 `bun scripts/task.ts utility-css` after changing those classes and

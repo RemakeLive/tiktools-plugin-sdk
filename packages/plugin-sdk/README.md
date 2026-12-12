@@ -28,13 +28,13 @@ against the manifest's `capabilities` and `permissions`.
 
 Trusted, allowlisted `.node` addons are an explicit exception: they execute
 native code inside the host process with its OS privileges, outside the
-JavaScript capability boundary. See the [runtime trust limits](../../docs/content/en/developer/plugins/runtimes.md)
+JavaScript capability boundary. See the [runtime trust limits](https://github.com/RemakeLive/TikTools-app/blob/remake/docs/content/en/developer/plugins/runtimes.md)
 before loading native dependencies. A process plugin has crash isolation,
 but its executable also retains ordinary user OS permissions.
 
 | Helper | Wire result |
 | --- | --- |
-| `actionResult(summary, extras?)` | `{ summary, logs?, intents?, events? }` |
+| `actionResult(summary, extras?)` | `{ summary, logs?, intents?, events?, result? }` |
 | `emit(type, data)` | `{ type: 'emit', data: { eventType, data } }` (needs `events.publish`) |
 | `audioPlay(path, options?)` | `{ type: 'audio-play', data: { fileRef, volume?, overlap? } }` (needs `audio.play` and `audio.output`) |
 | `pollResult(events, logs?)` | `{ events, logs? }`, at most 16 events |

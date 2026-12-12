@@ -186,3 +186,48 @@ test('thumb drag preserves grab offset and pointer ownership and stops on unmoun
   pointer(window, 'pointermove', 1, 48);
   expect(trim.values.length).toBe(before);
 });
+
+
+test('bindings reject empty path segments before rendering but preserve valid nested settings', () => {
+  const root = fixture();
+  for (const bind of ['settings.', 'settings.name.', 'settings..name', 'name']) {
+    expect(() => renderPluginUi(root, { nodes: [
+      { type: 'input', key: 'name', bind },
+    ] }, { settings: {} })).toThrow('invalid plugin UI binding');
+    expect(root.childElementCount).toBe(0);
+  }
+  const view = renderPluginUi(root, { nodes: [
+    { type: 'input', key: 'name', bind: 'settings.profile.name' },
+  ] }, { settings: { profile: { name: 'Alice' } } });
+  const input = query<HTMLInputElement>(root, '#name');
+  expect(input.value).toBe('Alice');
+  input.value = 'Bob';
+  input.dispatchEvent(new Event('input'));
+  expect(view.state).toEqual({ profile: { name: 'Bob' } });
+  view.destroy();
+});
+
+test('a rejected action announces its error and a successful retry clears it', async () => {
+  const root = fixture();
+  let attempts = 0;
+  const view = renderPluginUi(root, { nodes: [
+    { type: 'button', key: 'save', action: { type: 'save-settings' } },
+  ] }, { settings: {}, saveSettings: async () => {
+    attempts += 1;
+    if (attempts === 1) throw new Error('Save temporarily unavailable');
+  } });
+  const save = query<HTMLButtonElement>(root, '#save');
+  save.click();
+  expect(save.disabled).toBe(true);
+  await Promise.resolve();
+  const error = query(root, '[role=alert]');
+  expect(save.disabled).toBe(false);
+  expect(error.textContent).toBe('Save temporarily unavailable');
+  expect(save.getAttribute('aria-describedby')).toBe(error.id);
+  save.click();
+  await Promise.resolve();
+  expect(save.disabled).toBe(false);
+  expect(root.querySelector('[role=alert]')).toBeNull();
+  expect(save.hasAttribute('aria-describedby')).toBe(false);
+  view.destroy();
+});
