@@ -17,8 +17,5 @@ jobs:
       - run: bun ci
       - run: bun run check:web
       - run: bun run pack:web
-      - name: Verify the pinned distributables are reproducible
-        run: |
-          for package in distribution/*.tgz; do
-            cmp "$package" "artifacts/${package##*/}" || exit 1
-          done
+      - name: Verify pinned package contents
+        run: python3 scripts/check-web-artifacts.py distribution artifacts
