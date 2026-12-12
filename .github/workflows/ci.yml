@@ -51,6 +51,10 @@ jobs:
           echo "d7393143ce863f1f8987c6c6735146918d42846a2f5b22df7fa3643b02dabcd1  $archive" | sha256sum --check
           tar -xzf "$archive" ./bin/forge ./backend/librustc_codegen_forge.so
           printf 'TIKTOOLS_FORGE_DIST=%s\n' "$root" >> "$GITHUB_ENV"
+      - name: Fetch locked Cargo dependencies before offline Forge
+        env:
+          CARGO_NET_OFFLINE: 'false'
+        run: cargo +1.100.1 fetch --locked
       - name: Test the Rust workspace and optional providers in strict Forge
         env:
           RUSTC_WRAPPER: ''
