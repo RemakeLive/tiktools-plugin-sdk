@@ -6,7 +6,7 @@ The pilot covers authoring and pack/stage only. Installing packages, interpretin
 
 ## Reproduce
 
-Run **Standalone toolchain pilot** in Actions. The same workflow runs on a PR that changes the pilot. It builds on Linux x86-64 and native Windows x64 and uploads two JSON evidence files for each target, not binaries. The host checkout happens only after the package is created.
+Once the workflow is on the default branch, run **Standalone toolchain pilot** manually from Actions. Opening or updating a pull request does not start it. The Linux x86-64 and native Windows x64 jobs are capped at 10 minutes each and upload two JSON evidence files per target, not binaries. The host checkout happens only after the package is created.
 
 For a local rerun, the workflow pins a [standalone toolchain snapshot](https://github.com/RemakeLive/tiktools-plugin-sdk/tree/681c3da3503bd5e654d4a6e2fd2ab3383308ee14), [catalog revision](https://github.com/nglmercer/plugins-example-tiktools/tree/bad5d81bb9eb756cec2a19b5a74ab2dbadb22cd3), and [host revision](https://github.com/RemakeLive/TikTools-app/tree/21ec46233aaf82631f0620490907173e7e293542). Check out those three commits separately, install Rust 1.100.1 and Python 3.9+, and use the commands below. On Windows, use the MSVC x64 shell and a short build path. Use a new output directory on each invocation.
 

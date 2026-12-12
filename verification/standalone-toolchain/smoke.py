@@ -45,38 +45,54 @@ def rpc(proc, rows, request_id, method, params):
     raise RuntimeError(f"Timed out waiting for {method}")
 
 
+def profile_environment(root):
+    # Start with only the OS information native Windows processes can require.
+    # Do not inherit host overrides, credentials or application configuration.
+    env = {}
+    if os.name == "nt":
+        for key in ("SYSTEMROOT", "WINDIR", "SYSTEMDRIVE"):
+            if value := os.environ.get(key):
+                env[key] = value
+    for key, name in {
+        "TIKTOOLS_HOME": "tiktools",
+        "TIKTOOLS_BUILTIN_PLUGINS_DIR": "builtin-plugins",
+        "TIKTOOLS_DEV_PLUGINS_DIR": "dev-plugins",
+        "HOME": "home",
+        "USERPROFILE": "home",
+        "APPDATA": "roaming",
+        "LOCALAPPDATA": "local",
+        "XDG_CONFIG_HOME": "config",
+        "XDG_DATA_HOME": "data",
+        "XDG_CACHE_HOME": "cache",
+        "XDG_STATE_HOME": "state",
+        "XDG_RUNTIME_DIR": "runtime",
+        "TMPDIR": "tmp",
+        "TMP": "tmp",
+        "TEMP": "tmp",
+    }.items():
+        path = root / name
+        path.mkdir(mode=0o700, exist_ok=True)
+        env[key] = str(path)
+    return env
+
+
 def smoke(cli, package):
     with tempfile.TemporaryDirectory(prefix="tiktools-pilot-") as work:
-        root = Path(work)
-        env = dict(os.environ)
-        for key, name in {
-            "TIKTOOLS_HOME": "tiktools",
-            "HOME": "home",
-            "USERPROFILE": "home",
-            "APPDATA": "roaming",
-            "LOCALAPPDATA": "local",
-            "XDG_CONFIG_HOME": "config",
-            "XDG_DATA_HOME": "data",
-            "XDG_CACHE_HOME": "cache",
-            "XDG_STATE_HOME": "state",
-            "XDG_RUNTIME_DIR": "runtime",
-        }.items():
-            path = root / name
-            path.mkdir(mode=0o700, exist_ok=True)
-            env[key] = str(path)
+        root = Path(work).resolve()
+        env = profile_environment(root)
         install = subprocess.check_output(
             [cli, "--standalone", "--json", "plugin", "install", package],
-            env=env, text=True, encoding="utf-8", timeout=60,
+            cwd=root, env=env, text=True, encoding="utf-8", timeout=60,
         )
         installed = json.loads(install)
         check(installed["id"] == PLUGIN and not installed["replaced"], installed)
-        check(Path(installed["directory"]).resolve().is_relative_to(root.resolve()),
+        check(Path(installed["directory"]).resolve().is_relative_to(root / "tiktools"),
               "Plugin installed outside the disposable profile")
 
         rows = Queue()
-        with tempfile.TemporaryFile() as logs, subprocess.Popen(
+        with tempfile.TemporaryFile(dir=root) as logs, subprocess.Popen(
             [cli, "host", "--stdio"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=logs, env=env, text=True, encoding="utf-8", bufsize=1,
+            stderr=logs, cwd=root, env=env, text=True, encoding="utf-8", bufsize=1,
         ) as proc:
             reader = Thread(target=read_lines, args=(proc.stdout, rows), daemon=True)
             reader.start()
