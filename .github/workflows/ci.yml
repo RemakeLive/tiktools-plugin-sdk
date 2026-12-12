@@ -19,13 +19,9 @@ jobs:
     name: ${{ github.event_name == 'workflow_dispatch' && inputs.forge && 'Regular Rust check not requested (Forge)' || 'test' }}
     if: github.event_name != 'workflow_dispatch' || !inputs.forge
     runs-on: ubuntu-latest
-    outputs:
-      forge_rust_changed: ${{ steps.forge-scope.outputs.rust }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The first parent of GitHub's tested PR merge is its actual base.
-          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
           persist-credentials: false
       - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
       - run: rustup default 1.100.0
@@ -34,9 +30,23 @@ jobs:
       - run: cargo test -p tiktools-plugin-sdk --features providers --locked
       - run: cargo check -p tiktools-plugin-sdk --features providers-no-provider --locked
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  forge-scope:
+    name: Select optional Forge scope
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      rust: ${{ steps.scope.outputs.rust }}
+    steps:
+      # Keep the scope decision isolated from Jobs that execute Cargo/build
+      # scripts and can modify their own checkout. No Cargo runs here.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
       - name: Select the optional Forge lane
-        if: github.event_name == 'pull_request'
-        id: forge-scope
+        id: scope
         shell: bash
         env:
           MERGE_SHA: ${{ github.sha }}
@@ -49,19 +59,20 @@ jobs:
 
   forge:
     name: Forge Rust workspace (pilot)
-    needs: test
+    needs: [test, forge-scope]
     # Manual Forge intentionally skips 'test'. On PRs, use the actual LLVM
     # result and the local diff. Pushes never run this second Rust lane.
     if: >-
       ${{ !cancelled() && (
         (github.event_name == 'workflow_dispatch' && inputs.forge) ||
         (github.event_name == 'pull_request' && needs.test.result == 'success'
-          && needs.test.outputs.forge_rust_changed == 'true')
+          && needs.forge-scope.result == 'success' && needs.forge-scope.outputs.rust == 'true')
       ) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
-      group: forge-sdk-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+      # Older workflow runs must not cancel Forge on a newer tested merge.
+      group: forge-sdk-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}-${{ github.sha }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

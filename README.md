@@ -69,7 +69,10 @@ After it passes a pull request, the existing workflow runs an additional
 Linux x86-64 pilot with [Forge v0.2.0](https://github.com/0xtlt/forge/releases/tag/v0.2.0)
 and Rust 1.100.1 only when the tested merge changes Rust code, Cargo settings,
 Rust fixtures, or the compiler pilot itself. Documentation-only PRs and push
-runs do not run it. The optional check is independent of LLVM and stops
+runs do not run the compiler. A small, separate PR job reads only the Git
+diff before the Forge job; it does not run any Cargo commands. Concurrent
+attempts for the same tested revision can replace each other, but an older
+revision cannot cancel a newer one. The optional check is independent of LLVM and stops
 within 10 minutes, including setup. It never substitutes for the LLVM check.
 
 To explicitly run just the pilot, choose **Rust → Run workflow** and enable
