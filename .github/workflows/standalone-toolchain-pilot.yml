@@ -1,0 +1,112 @@
+name: Standalone toolchain pilot
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/standalone-toolchain-pilot.yml
+      - verification/standalone-toolchain/**
+
+permissions:
+  contents: read
+
+env:
+  CARGO_BUILD_JOBS: 2
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  RUST_TOOLCHAIN: 1.100.1
+
+jobs:
+  verify:
+    name: Build and load Remote Control (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: linux-x64-gnu
+            suffix: ''
+          - runner: windows-latest
+            target: win32-x64-msvc
+            suffix: .exe
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Immutable pilot input. Production packages still use the in-app packager.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: RemakeLive/tiktools-plugin-sdk
+          ref: 681c3da3503bd5e654d4a6e2fd2ab3383308ee14
+          path: pilot-toolchain
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nglmercer/plugins-example-tiktools
+          ref: bad5d81bb9eb756cec2a19b5a74ab2dbadb22cd3
+          path: pilot-catalog
+          persist-credentials: false
+      - uses: TheMrMilchmann/setup-msvc-dev@b01428496a7be6ea8716337c299ffccc9fadc0c8
+        if: runner.os == 'Windows'
+        with:
+          arch: x64
+      - name: Use short build paths on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          "CARGO_HOME=D:\c" >> $env:GITHUB_ENV
+          "D:\c\bin" >> $env:GITHUB_PATH
+          "PILOT_OUTPUT=D:\tt-pilot" >> $env:GITHUB_ENV
+      - name: Use temporary build paths on Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: echo "PILOT_OUTPUT=$RUNNER_TEMP/tt-pilot" >> "$GITHUB_ENV"
+      - name: Prepare pinned Rust toolchain
+        shell: bash
+        run: rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+      - name: Build, package twice, and stage without the app checkout
+        shell: bash
+        run: |
+          python verification/standalone-toolchain/package.py \
+            --toolchain pilot-toolchain --catalog pilot-catalog \
+            --output "$PILOT_OUTPUT" --rust "$RUST_TOOLCHAIN"
+      # Keep this checkout below the packaging step: the catalog cannot use app crates.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: RemakeLive/TikTools-app
+          ref: 21ec46233aaf82631f0620490907173e7e293542
+          path: pilot-host
+          persist-credentials: false
+      - name: Prepare Linux host build tools
+        if: runner.os == 'Linux'
+        working-directory: pilot-host
+        shell: bash
+        run: bash scripts/with-ubuntu-apt.sh bash scripts/install-linux-deps.sh
+      - name: Prepare Windows host build tools
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: choco install strawberryperl --no-progress -y
+      - name: Build the pinned acceptance host
+        working-directory: pilot-host
+        shell: bash
+        run: node scripts/cargo-with-linker.mjs "+$RUST_TOOLCHAIN" build --locked -p tiktools-cli
+      - name: Install and start in a disposable profile, then check status over stdio
+        shell: bash
+        env:
+          PILOT_TARGET: ${{ matrix.target }}
+          HOST_SUFFIX: ${{ matrix.suffix }}
+        run: |
+          python verification/standalone-toolchain/smoke.py \
+            "pilot-host/target/debug/tiktools$HOST_SUFFIX" \
+            "$PILOT_OUTPUT/tiktools.remote-control-1.0.0-$PILOT_TARGET.plugin" \
+            "$PILOT_OUTPUT/runtime-evidence.json"
+      # Upload only evidence, not an installable plugin archive or a host binary.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: toolchain-pilot-${{ matrix.target }}
+          path: |
+            ${{ env.PILOT_OUTPUT }}/package-evidence.json
+            ${{ env.PILOT_OUTPUT }}/runtime-evidence.json
+          if-no-files-found: error

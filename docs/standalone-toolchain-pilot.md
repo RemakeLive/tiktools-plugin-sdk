@@ -1,0 +1,34 @@
+# Standalone plugin authoring pilot
+
+[RemakeLive/TikTools-app#237](https://github.com/RemakeLive/TikTools-app/issues/237) asks whether a catalog checkout can compile and package a real plugin without fetching the desktop application. This is a proof of that boundary, not a new release pipeline. It uses Remote Control, a real Rust process plugin with a Vue UI and utility CSS.
+
+The pilot covers authoring and pack/stage only. Installing packages, interpreting trust, and running a plugin still belong to TikTools-app. The only exercised action is status on the app host's stdio interface. No Cloud login, relay, release keys, or public listener are needed.
+
+## Reproduce
+
+Run **Standalone toolchain pilot** in Actions. The same workflow runs on a PR that changes the pilot. It builds on Linux x86-64 and native Windows x64 and uploads two JSON evidence files for each target, not binaries. The host checkout happens only after the package is created.
+
+For a local rerun, the workflow pins a [standalone toolchain snapshot](https://github.com/RemakeLive/tiktools-plugin-sdk/tree/681c3da3503bd5e654d4a6e2fd2ab3383308ee14), [catalog revision](https://github.com/nglmercer/plugins-example-tiktools/tree/bad5d81bb9eb756cec2a19b5a74ab2dbadb22cd3), and [host revision](https://github.com/RemakeLive/TikTools-app/tree/21ec46233aaf82631f0620490907173e7e293542). Check out those three commits separately, install Rust 1.100.1 and Python 3.9+, and use the commands below. On Windows, use the MSVC x64 shell and a short build path. Use a new output directory on each invocation.
+
+```sh
+python verification/standalone-toolchain/package.py --toolchain ../pilot-toolchain --catalog ../pilot-catalog --output /tmp/tt-pilot
+(cd ../pilot-host && node scripts/cargo-with-linker.mjs +1.100.1 build --locked -p tiktools-cli)
+python verification/standalone-toolchain/smoke.py ../pilot-host/target/debug/tiktools /tmp/tt-pilot/tiktools.remote-control-1.0.0-linux-x64-gnu.plugin /tmp/tt-pilot/runtime-evidence.json
+```
+
+On Windows, use the archive ending in `-win32-x64-msvc.plugin` and the host executable ending in `.exe`. See the workflow for host system dependencies. The package step copies the catalog to temporary storage, replaces only the two Rust SDK pins, uses the replacement lockfile from the proof snapshot, and verifies the locked dependency graph contains no TikTools-app source. It does not modify either source checkout. All profiling is limited to these representative authoring commands.
+
+## What the evidence proves
+
+- The standalone devkit and plugin backend build with pinned Rust dependencies; Vize and utility CSS still compile the expected Vue/CSS output.
+- The archive keeps the same manifest except for the platform-specific entry and target. The devkit and an independent ZIP read verify checksums; packaging the same executable and assets twice produces identical bytes. This does not prove that two separate Rust builds or machines produce byte-identical executables.
+- TikTools installs the unsigned test archive in a disposable profile, starts the plugin, and gets a status response via stdio while Cloud is signed out and the relay is stopped. No production trust rule is changed.
+- `freshTarget` and `warmTarget` time the same locked builds before and after populating a disposable target directory; the fresh run can still use downloaded Cargo sources. Package verification/staging is timed separately. These figures do not measure an app CI improvement.
+
+The initial pilot returned status in 51 ms on Linux and [23 ms on a native Windows runner](https://github.com/RemakeLive/tiktools-plugin-sdk/actions/runs/48965109895/job/150604924528). A one-shot standalone action did not provide the reverse host calls this plugin needs; the hosted stdio check does.
+
+## Dependency boundary and rollback
+
+The pilot isolates the devkit, artifact compiler, package format, utility CSS, widget templates and their supporting contract, registry and TLS crates from the app's source checkout. The Rust contract/runtime-facing types use the standalone SDK revision. The copied pilot is archived at a pinned proof commit, not vendored into this PR or declared a permanent second source of truth.
+
+Before adopting it, compare cold and warm times with the in-repo route on the same runner and catalog revision. Check the app's own build graph separately: the app may still need compiler/package crates for installation and runtime, so the pilot alone does not show fewer app compilations. Keep coverage and production trust/signing on the existing workflow. Until a follow-up changes that workflow, rollback is just not running this pilot; no release configuration, registry data, or host installation format has changed.
