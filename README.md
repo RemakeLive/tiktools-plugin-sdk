@@ -62,6 +62,22 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 
 The workspace `Cargo.lock` is checked in for reproducible development and CI.
 
+### Forge codegen pilot
+
+The usual Rust CI job remains the Rust 1.100.0 LLVM compatibility check.
+After it passes a pull request, the existing workflow runs an additional
+Linux x86-64 pilot with [Forge v0.2.0](https://github.com/0xtlt/forge/releases/tag/v0.2.0)
+and Rust 1.100.1 only when the tested merge changes Rust code, Cargo settings,
+Rust fixtures, or the compiler pilot itself. Documentation-only PRs and push
+runs do not run it. The optional check is independent of LLVM and stops
+within 10 minutes, including setup. It never substitutes for the LLVM check.
+
+To explicitly run just the pilot, choose **Rust → Run workflow** and enable
+**forge**. The lane disables shared compiler caching and fails rather than
+falling back to LLVM for target code. Forge may still use LLVM to build host
+tools and use LLVM's prebuilt standard library. This pilot does not change SDK
+release artifacts or the minimum supported Rust version.
+
 ## License
 
 [MIT](LICENSE), copyright 2026 nglmercer.

@@ -19,8 +19,14 @@ jobs:
     name: ${{ github.event_name == 'workflow_dispatch' && inputs.forge && 'Regular Rust check not requested (Forge)' || 'test' }}
     if: github.event_name != 'workflow_dispatch' || !inputs.forge
     runs-on: ubuntu-latest
+    outputs:
+      forge_rust_changed: ${{ steps.forge-scope.outputs.rust }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The first parent of GitHub's tested PR merge is its actual base.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
+          persist-credentials: false
       - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
       - run: rustup default 1.100.0
       - run: cargo fmt --all -- --check
@@ -28,16 +34,42 @@ jobs:
       - run: cargo test -p tiktools-plugin-sdk --features providers --locked
       - run: cargo check -p tiktools-plugin-sdk --features providers-no-provider --locked
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Select the optional Forge lane
+        if: github.event_name == 'pull_request'
+        id: forge-scope
+        shell: bash
+        env:
+          MERGE_SHA: ${{ github.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if ! bash .github/scripts/forge-scope.sh "$MERGE_SHA" "$BASE_SHA" >> "$GITHUB_OUTPUT"; then
+            echo '::warning::Forge pilot skipped because the tested merge could not be compared. Manual Forge remains available.'
+            echo 'rust=false' >> "$GITHUB_OUTPUT"
+          fi
 
   forge:
-    name: Forge Rust workspace (manual only)
-    if: github.event_name == 'workflow_dispatch' && inputs.forge
+    name: Forge Rust workspace (pilot)
+    needs: test
+    # Manual Forge intentionally skips 'test'. On PRs, use the actual LLVM
+    # result and the local diff. Pushes never run this second Rust lane.
+    if: >-
+      ${{ !cancelled() && (
+        (github.event_name == 'workflow_dispatch' && inputs.forge) ||
+        (github.event_name == 'pull_request' && needs.test.result == 'success'
+          && needs.test.outputs.forge_rust_changed == 'true')
+      ) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    concurrency:
+      group: forge-sdk-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Test the Forge path policy
+        shell: bash
+        run: bash .github/scripts/forge-scope.test.sh
       - name: Verify and extract Forge v0.2.0
         shell: bash
         run: |
