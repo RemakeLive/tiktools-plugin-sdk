@@ -395,3 +395,110 @@ test('host locale and theme watchers do not publish an older initial snapshot', 
   host.respond('events.unsubscribe', true);
   host.respond('events.unsubscribe', true);
 });
+
+test('a topic swap waits until the host acknowledges freeing the slot', () => {
+  const host = iframeFixture();
+  const broker = createBrokerClient();
+  for (let index = 0; index < 31; index += 1) {
+    broker.subscribe(`test.slot.${index}`, () => undefined);
+    host.respond('events.subscribe', true);
+  }
+  const release = broker.subscribe('test.previous', () => undefined);
+  release();
+  const values: unknown[] = [];
+  broker.subscribe('test.next', (value) => values.push(value));
+  expect(host.requests).toHaveLength(32);
+
+  host.respond('events.subscribe', true);
+  expect(host.requests.at(-1)).toMatchObject({
+    method: 'events.unsubscribe',
+    params: { topics: ['test.previous'] },
+  });
+  expect(host.requests).toHaveLength(33);
+  host.respond('events.unsubscribe', true);
+  expect(host.requests.at(-1)).toMatchObject({
+    method: 'events.subscribe',
+    params: { topics: ['test.next'] },
+  });
+  host.respond('events.subscribe', true);
+  host.event('test.next', 'ready');
+  expect(values).toEqual(['ready']);
+
+  broker.dispose();
+  for (let index = 0; index < 32; index += 1) host.respond('events.unsubscribe', true);
+});
+
+test('a busy host can acknowledge a later bounded unsubscribe retry', async () => {
+  const host = iframeFixture();
+  const broker = createBrokerClient();
+  const release = broker.subscribe('test.previous', () => undefined);
+  host.respond('events.subscribe', true);
+  release();
+  host.respond('events.unsubscribe', false, false);
+  const values: unknown[] = [];
+  broker.subscribe('test.next', (data) => values.push(data));
+  expect(subscribeMethods(host)).toEqual(['events.subscribe', 'events.unsubscribe']);
+
+  await Bun.sleep(130);
+  expect(subscribeMethods(host)).toEqual([
+    'events.subscribe', 'events.unsubscribe', 'events.unsubscribe',
+  ]);
+  host.respond('events.unsubscribe', true);
+  host.respond('events.subscribe', true);
+  host.event('test.next', 'ready');
+  expect(values).toEqual(['ready']);
+  broker.dispose();
+  host.respond('events.unsubscribe', true);
+});
+
+test('reacquiring a topic cancels an unnecessary scheduled removal', async () => {
+  const host = iframeFixture();
+  const broker = createBrokerClient();
+  const release = broker.subscribe('test.topic', () => undefined);
+  host.respond('events.subscribe', true);
+  release();
+  host.respond('events.unsubscribe', false, false);
+  const values: unknown[] = [];
+  broker.subscribe('test.topic', (data) => values.push(data));
+
+  await Bun.sleep(130);
+  expect(subscribeMethods(host)).toEqual(['events.subscribe', 'events.unsubscribe']);
+  host.event('test.topic', 'still subscribed');
+  expect(values).toEqual(['still subscribed']);
+  broker.dispose();
+  host.respond('events.unsubscribe', true);
+});
+
+test('guide announcements wait for the host event subscription and use the latest copy', () => {
+  const host = iframeFixture();
+  const broker = createBrokerClient();
+  const started: string[] = [];
+  const guide = { id: 'intro', title: 'Intro', description: 'Getting started', steps: 2 };
+  broker.announceGuides([guide]);
+  expect(host.requests).toHaveLength(0);
+  broker.onTourStart((tour) => started.push(tour));
+  broker.announceGuides([{ ...guide, title: 'Comenzar' }]);
+  expect(subscribeMethods(host)).toEqual(['events.subscribe']);
+
+  host.respond('events.subscribe', true);
+  expect(host.requests.at(-1)).toMatchObject({
+    method: 'guides.announce',
+    params: { guides: [{ ...guide, title: 'Comenzar' }] },
+  });
+  host.respond('guides.announce', true);
+  host.event('host.tour-start', guide.id);
+  expect(started).toEqual([guide.id]);
+  broker.dispose();
+  host.respond('events.unsubscribe', true);
+});
+
+test('a disposed client never announces queued guides after a late response', () => {
+  const host = iframeFixture();
+  const broker = createBrokerClient();
+  broker.onTourStart(() => undefined);
+  broker.announceGuides([{ id: 'intro', title: 'Intro', description: 'Getting started', steps: 2 }]);
+  broker.dispose();
+  host.respond('events.subscribe', true);
+  expect(subscribeMethods(host)).toEqual(['events.subscribe', 'events.unsubscribe']);
+  host.respond('events.unsubscribe', true);
+});
