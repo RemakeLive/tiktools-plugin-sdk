@@ -147,3 +147,25 @@ test('manifest validation permits entry-less declarative plugins and portable ta
     expect(check({ ...base, runtime, entry: 'dist/plugin' })).toBe(true);
   }
 });
+
+
+test('actionConfig passes only JSON maps through to the caller', () => {
+  const request = (config: unknown): PluginCall => JSON.parse(JSON.stringify({
+    type: 'action',
+    action: { config },
+  }));
+  const nested = { settings: { enabled: true } };
+  expect(actionConfig(request(nested))).toEqual(nested);
+  for (const config of [null, undefined, ['setting'], 'setting', true, 0]) {
+    expect(actionConfig(request(config))).toEqual({});
+  }
+});
+
+test('category validation allows the host trim and ASCII normalization without opening the category list', () => {
+  const schemaPath = join(import.meta.dir, '..', '..', 'packages', 'plugin-sdk', 'plugin.schema.json');
+  const schema = JSON.parse(readFileSync(schemaPath, 'utf8'));
+  const check = new Ajv2020({ strictRequired: false }).compile(schema);
+  const manifest = { schemaVersion: 3, id: 'acme.demo', name: 'Demo', version: '1.0.0', runtime: 'declarative' };
+  expect(check({ ...manifest, categories: [' Audio ', '\tCHAT\n', '\u0085AI\u3000'] })).toBe(true);
+  expect(check({ ...manifest, categories: ['Podcast'] })).toBe(false);
+});

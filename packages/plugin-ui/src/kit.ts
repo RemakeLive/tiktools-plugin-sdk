@@ -60,10 +60,20 @@ export interface PluginUiDefinition {
   nodes: PluginKitNode[];
 }
 
+export interface PluginKitActionOutcome {
+  ok: boolean;
+  error?: string | null;
+  summary?: string;
+}
+
 export interface PluginUiKitContext {
   settings: PluginKitSettings;
   saveSettings?: (values: PluginKitSettings) => void | Promise<unknown>;
-  executeAction?: (actionType: string, config: PluginKitConfig) => void | Promise<unknown>;
+  /** A failed outcome is shown like a rejected callback; void is success. */
+  executeAction?: (
+    actionType: string,
+    config: PluginKitConfig,
+  ) => void | PluginKitActionOutcome | Promise<unknown>;
   startTour?: (id: string) => void | Promise<unknown>;
   emit?: (event: string, payload: PluginKitConfig) => void | Promise<unknown>;
 }
@@ -153,11 +163,29 @@ function objectRecord(value: unknown): value is PluginKitSettings {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
+function arrayIndex(container: unknown[], segment: string): number | undefined {
+  if (!/^(0|[1-9][0-9]*)$/.test(segment)) return undefined;
+  const index = Number(segment);
+  return index < container.length && Object.hasOwn(container, index) ? index : undefined;
+}
+
+function isSettingsContainer(value: unknown): value is PluginKitSettings | unknown[] {
+  return Array.isArray(value) || objectRecord(value);
+}
+
+function readSetting(container: PluginKitSettings | unknown[], segment: string): unknown {
+  if (Array.isArray(container)) {
+    const index = arrayIndex(container, segment);
+    return index === undefined ? undefined : container[index];
+  }
+  return Object.hasOwn(container, segment) ? container[segment] : undefined;
+}
+
 function readPath(source: PluginKitSettings, binding: string): unknown {
   let current: unknown = source;
   for (const segment of pathSegments(binding)) {
-    if (!objectRecord(current)) return undefined;
-    current = current[segment];
+    if (!isSettingsContainer(current)) return undefined;
+    current = readSetting(current, segment);
   }
   return current;
 }
@@ -173,20 +201,28 @@ function pathSegments(binding: string): string[] {
   return segments;
 }
 
-function writePath(target: PluginKitSettings, binding: string, value: unknown): void {
+function writePath(target: PluginKitSettings, binding: string, value: unknown): boolean {
   const segments = pathSegments(binding);
-  let current = target;
-  for (const segment of segments.slice(0, -1)) {
-    const next = current[segment];
-    if (!objectRecord(next)) {
-      current[segment] = {};
+  let current: PluginKitSettings | unknown[] = target;
+  for (const [depth, segment] of segments.entries()) {
+    const leaf = depth === segments.length - 1;
+    const index = Array.isArray(current) ? arrayIndex(current, segment) : undefined;
+    if (Array.isArray(current) && index === undefined) return false;
+    const existing = readSetting(current, segment);
+    if (!leaf && isSettingsContainer(existing)) {
+      current = existing;
+      continue;
     }
-    const nested = current[segment];
-    if (!objectRecord(nested)) throw new Error(`invalid settings path \`${binding}\``);
-    current = nested;
+    // Build an absent branch off to the side. Never replace an existing
+    // primitive or array shape merely because a binding cannot traverse it.
+    if (!leaf && existing !== undefined) return false;
+    const replacement = leaf ? value : segments.slice(depth + 1)
+      .reduceRight<unknown>((nested, key) => ({ [key]: nested }), value);
+    if (Array.isArray(current) && index !== undefined) current[index] = replacement;
+    else if (objectRecord(current)) current[segment] = replacement;
+    return true;
   }
-  const last = segments.at(-1);
-  if (last) current[last] = value;
+  return false;
 }
 
 function element<K extends keyof HTMLElementTagNameMap>(
@@ -229,13 +265,28 @@ export function renderPluginUi(
   const tabs = new Map<string, { active: string; initial: string; buttons: Map<string, HTMLButtonElement>; panels: Map<string, HTMLElement>; hash: boolean }>();
   const modals = new Map<string, HTMLDialogElement>();
   const boundControls = new Map<string, Set<BoundControl>>();
+  const resetSelects = new WeakSet<HTMLSelectElement>();
 
   function syncControl(control: BoundControl, bind: string): void {
     const value = readPath(state, bind);
     if (control instanceof HTMLInputElement && control.type === 'checkbox') control.checked = value === true;
     else if (control instanceof HTMLInputElement && control.type === 'range') control.value = String(typeof value === 'number' ? value : control.min);
-    else if (control instanceof HTMLSelectElement && value === undefined) {
-      control.selectedIndex = Array.from(control.options).findIndex((option) => !option.disabled);
+    else if (control instanceof HTMLSelectElement) {
+      const selectValue = typeof value === 'string' || typeof value === 'number' ? String(value) : undefined;
+      // Keep a missing value visibly unset so selecting the first real option
+      // always dispatches a change, without silently adding a setting.
+      const options = Array.from(control.options);
+      const index = options.findIndex((option, index) => index > 0 && option.value === selectValue);
+      if (index >= 0) {
+        resetSelects.delete(control);
+        control.selectedIndex = index;
+      } else if (value === undefined && !resetSelects.has(control)) {
+        // Preserve the original initial display for unconfigured controls.
+        const fallback = options.findIndex((option) => !option.disabled);
+        control.selectedIndex = Math.max(0, fallback);
+      } else {
+        control.selectedIndex = 0;
+      }
     } else control.value = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
   }
 
@@ -246,7 +297,10 @@ export function renderPluginUi(
   }
 
   function writeControl(control: BoundControl, bind: string, value: PluginKitValue): void {
-    writePath(state, bind, value);
+    if (!writePath(state, bind, value)) {
+      syncControl(control, bind);
+      return;
+    }
     for (const peer of boundControls.get(bind) ?? []) {
       if (peer !== control) syncControl(peer, bind);
     }
@@ -286,7 +340,15 @@ export function renderPluginUi(
     button.disabled = true;
     try {
       if (action.type === 'save-settings') await context.saveSettings?.(structuredClone(state));
-      if (action.type === 'execute-action') await context.executeAction?.(action.actionType, action.config ?? {});
+      if (action.type === 'execute-action') {
+        const outcome = await context.executeAction?.(action.actionType, action.config ?? {});
+        if (objectRecord(outcome) && outcome.ok === false) {
+          const message = typeof outcome.error === 'string' && outcome.error.trim() ? outcome.error
+            : typeof outcome.summary === 'string' && outcome.summary.trim() ? outcome.summary
+            : 'Plugin action failed';
+          throw new Error(message);
+        }
+      }
       if (action.type === 'open-modal') openModal(action.target);
       if (action.type === 'close-modal') closeModal(action.target);
       if (action.type === 'start-tour') await context.startTour?.(action.id);
@@ -395,13 +457,22 @@ export function renderPluginUi(
       }
       case 'select': {
         const select = element('select', SELECT_CLASSES);
+        // A disabled blank placeholder has no save value and no localized
+        // text requirement. The wrapping label still names the control.
+        const unset = element('option', '', '');
+        unset.disabled = true;
+        unset.hidden = true;
+        unset.value = '';
+        select.append(unset);
         for (const option of node.options) {
           const item = element('option', '', option.label);
           item.value = option.value;
           item.disabled = option.disabled === true;
           select.append(item);
         }
-        select.addEventListener('change', () => writeControl(select, node.bind, select.value));
+        select.addEventListener('change', () => {
+          if (select.selectedIndex > 0) writeControl(select, node.bind, select.value);
+        });
         return labeledControl(node, select);
       }
       case 'checkbox': {
@@ -500,6 +571,13 @@ export function renderPluginUi(
     state,
     updateSettings(settings) {
       const replacement = structuredClone(settings);
+      for (const [bind, controls] of boundControls) {
+        if (readPath(replacement, bind) !== undefined) continue;
+        if (readPath(state, bind) === undefined) continue;
+        for (const control of controls) {
+          if (control instanceof HTMLSelectElement) resetSelects.add(control);
+        }
+      }
       for (const key of Object.keys(state)) delete state[key];
       Object.assign(state, replacement);
       syncAllControls();

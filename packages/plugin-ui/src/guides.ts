@@ -38,12 +38,31 @@ function info(guide: PluginGuideDefinition): PluginGuideInfo {
  * not duplicate guide lifecycle glue. */
 export function registerPluginGuide(broker: GuideBroker, guide: PluginGuideDefinition): PluginGuideHandle {
   let tour: TourHandle | null = null;
+  let disposed = false;
+  let generation = 0;
   const stopHostListeners: Unsubscribe[] = [];
 
+  function stop(): void {
+    generation += 1;
+    const previousTour = tour;
+    tour = null;
+    previousTour?.stop();
+  }
+
   function start(): void {
-    tour?.stop();
+    if (disposed) return;
+    const nextGeneration = generation + 1;
+    stop();
+    if (generation !== nextGeneration) return;
     guide.beforeStart?.();
-    const nextTour = startTour(guide.steps(), guide.labels, guide.options ?? {});
+    if (generation !== nextGeneration) return;
+    const steps = guide.steps();
+    if (generation !== nextGeneration) return;
+    const nextTour = startTour(steps, guide.labels, guide.options ?? {});
+    if (generation !== nextGeneration) {
+      nextTour.stop();
+      return;
+    }
     tour = nextTour;
     void nextTour.finished.then(() => {
       if (tour === nextTour) tour = null;
@@ -51,7 +70,7 @@ export function registerPluginGuide(broker: GuideBroker, guide: PluginGuideDefin
   }
 
   function announce(): void {
-    broker.announceGuides([info(guide)]);
+    if (!disposed) broker.announceGuides([info(guide)]);
   }
 
   stopHostListeners.push(broker.onTourStart((tourId) => {
@@ -62,16 +81,14 @@ export function registerPluginGuide(broker: GuideBroker, guide: PluginGuideDefin
 
   return {
     start,
-    stop() {
-      tour?.stop();
-      tour = null;
-    },
+    stop,
     active: () => tour?.active() ?? false,
     announce,
     dispose() {
-      for (const stop of stopHostListeners.splice(0)) stop();
-      tour?.stop();
-      tour = null;
+      if (disposed) return;
+      disposed = true;
+      for (const cleanup of stopHostListeners.splice(0)) cleanup();
+      stop();
     },
   };
 }

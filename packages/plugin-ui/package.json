@@ -4,7 +4,7 @@
   "description": "Restricted broker client and shared UI kit for TikTools webview plugin UIs",
   "license": "MIT",
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": ["**/*.css"],
   "exports": {
     ".": "./src/broker.ts",
     "./tour": "./src/tour.ts",

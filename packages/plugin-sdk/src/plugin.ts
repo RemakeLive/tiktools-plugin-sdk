@@ -140,7 +140,8 @@ export function pollResult(events: PluginEvent[], logs: string[] = []): PluginCa
 }
 
 export function actionConfig(request: PluginCall): JsonObject {
-  return request.type === 'action' ? (request.action.config ?? {}) : {};
+  const config = request.type === 'action' ? request.action.config : undefined;
+  return config !== null && typeof config === 'object' && !Array.isArray(config) ? config : {};
 }
 
 export function actionType(request: PluginCall): string | undefined {

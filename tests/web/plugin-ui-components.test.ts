@@ -2,6 +2,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { createApp, h, nextTick, ref } from 'vue';
 
 import { createElement, Fragment, jsx } from '../../packages/plugin-ui/src/jsx-runtime.ts';
+import { icon } from '../../packages/plugin-ui/src/icons.ts';
 import { renderPluginUi } from '../../packages/plugin-ui/src/kit.ts';
 import TrimSlider from '../../packages/plugin-ui/src/vue/TrimSlider.vue';
 
@@ -66,20 +67,31 @@ test('binding peers reflect the edited value and settings can replace themselves
   }
 });
 
-test('removed select settings reset to the first enabled choice', () => {
+test('a reset selection can explicitly save the first enabled option', async () => {
   const root = fixture();
+  const saved: unknown[] = [];
   const view = renderPluginUi(root, { nodes: [
     { type: 'select', key: 'choice', bind: 'settings.choice', options: [
       { value: 'disabled', label: 'Disabled', disabled: true },
       { value: 'a', label: 'A' },
       { value: 'b', label: 'B' },
     ] },
-  ] }, { settings: { choice: 'b' } });
+    { type: 'button', key: 'save', action: { type: 'save-settings' } },
+  ] }, { settings: { choice: 'b' }, saveSettings: (values) => { saved.push(values); } });
   try {
     const select = query<HTMLSelectElement>(root, '#choice');
     expect(select.value).toBe('b');
     view.updateSettings({});
-    expect(select.value).toBe('a');
+    expect(select.selectedIndex).toBe(0);
+    expect(select.options[0]?.disabled).toBe(true);
+    const save = query<HTMLButtonElement>(root, '#save');
+    save.click();
+    expect(saved).toEqual([{}]);
+    await Promise.resolve();
+    select.value = 'a';
+    select.dispatchEvent(new Event('change'));
+    save.click();
+    expect(saved).toEqual([{}, { choice: 'a' }]);
   } finally {
     view.destroy();
   }
@@ -230,4 +242,81 @@ test('a rejected action announces its error and a successful retry clears it', a
   expect(root.querySelector('[role=alert]')).toBeNull();
   expect(save.hasAttribute('aria-describedby')).toBe(false);
   view.destroy();
+});
+
+
+test('nested controls update an array item without changing its siblings or shape', () => {
+  const root = fixture();
+  const view = renderPluginUi(root, { nodes: [
+    { type: 'input', key: 'name', bind: 'settings.items.0.name' },
+    { type: 'input', key: 'missing', bind: 'settings.items.2.name' },
+  ] }, { settings: { items: [{ name: 'Alice' }, { name: 'Bob' }] } });
+  try {
+    const name = query<HTMLInputElement>(root, '#name');
+    const missing = query<HTMLInputElement>(root, '#missing');
+    expect(name.value).toBe('Alice');
+    name.value = 'Carol';
+    name.dispatchEvent(new Event('input'));
+    missing.value = 'Dani';
+    missing.dispatchEvent(new Event('input'));
+    expect(view.state).toEqual({ items: [{ name: 'Carol' }, { name: 'Bob' }] });
+    expect(missing.value).toBe('');
+  } finally {
+    view.destroy();
+  }
+});
+
+test('a resolved failed broker outcome displays feedback before a successful void retry', async () => {
+  const root = fixture();
+  let attempts = 0;
+  const view = renderPluginUi(root, { nodes: [
+    { type: 'button', key: 'run', action: { type: 'execute-action', actionType: 'demo.run' } },
+  ] }, { settings: {}, executeAction: async () => {
+    attempts += 1;
+    return attempts === 1 ? { ok: false, error: 'Service unavailable' } : undefined;
+  } });
+  try {
+    const run = query<HTMLButtonElement>(root, '#run');
+    run.click();
+    await Promise.resolve();
+    expect(query(root, '[role=alert]').textContent).toBe('Service unavailable');
+    expect(run.disabled).toBe(false);
+    run.click();
+    await Promise.resolve();
+    expect(root.querySelector('[role=alert]')).toBeNull();
+    expect(run.disabled).toBe(false);
+  } finally {
+    view.destroy();
+  }
+});
+
+test('icons only render the fixed vocabulary and numeric geometry', () => {
+  const root = fixture();
+  root.innerHTML = icon('spinner', 18) + icon('missing-icon', Number.NaN);
+  const [spinner, fallback] = [...root.querySelectorAll('svg')];
+  expect(spinner?.getAttribute('class')).toBe('icon icon--spinner icon--spin');
+  expect(spinner?.getAttribute('width')).toBe('18');
+  expect(spinner?.querySelector('path')).not.toBeNull();
+  expect(fallback?.getAttribute('class')).toBe('icon');
+  expect(fallback?.getAttribute('width')).toBe('14');
+  expect(fallback?.childElementCount).toBe(0);
+});
+
+test('trim bounds stay exact at fractional starts and on short tracks', async () => {
+  for (const [start, max, key, expected] of [
+    [2.2, 60, 'End', 30],
+    [2.1, 60, 'Home', 2],
+    [0, 0.75, 'End', 0.75],
+  ] as const) {
+    const trim = mountTrim(start, 5, max);
+    try {
+      press(trim.endThumb, key);
+      await nextTick();
+      expect(trim.start.value).toBe(start);
+      expect(trim.duration.value).toBe(expected);
+      expect(trim.start.value + trim.duration.value).toBeLessThanOrEqual(max);
+    } finally {
+      trim.app.unmount();
+    }
+  }
 });

@@ -106,7 +106,9 @@ CSS. `kit.css` remains only as an empty compatibility entrypoint for older
 plugin templates. Supported nodes include headings, text/status,
 cards/stacks, input/textarea/select/checkbox/range, buttons, tabs and modals.
 Supported button actions are `save-settings`, `execute-action`, `open-modal`,
-`close-modal`, `start-tour` and `emit`. The handle exposes `showTab`,
+`close-modal`, `start-tour` and `emit`. A rejected callback or an
+`executeAction` callback returning `{ ok: false, error?, summary? }` reports
+the failure beside the button; a successful retry removes it. The handle exposes `showTab`,
 `openModal`, `closeModal`, `setText`, `updateSettings` and `destroy`, which is
 also the contract tour `prepare` hooks should use.
 

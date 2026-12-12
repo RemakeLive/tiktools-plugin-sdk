@@ -59,10 +59,15 @@ type Thumb = 'start' | 'end';
 function updateThumb(thumb: Thumb, value: number): void {
   const nextStart = thumb === 'start' ? stepInside(value, minStart.value, maxStart.value) : startTime.value;
   const nextEnd = thumb === 'end' ? stepInside(value, minEnd.value, maxEnd.value) : end.value;
-  let duration = Math.max(0, nextEnd - nextStart);
-  // Keep the reconstructed end inside the bound even across floating-point
-  // subtraction/addition. The stationary endpoint is not snapped or rounded.
-  if (nextStart + duration > nextEnd) duration = Math.max(0, duration - duration * Number.EPSILON);
+  const remaining = Math.max(0, limit.value - nextStart);
+  const maxDuration = Math.min(MAX_SELECTION_SECONDS, remaining);
+  // An initial track selection shorter than the minimum can still be edited.
+  // Moving its start does not extend the untouched end to enforce that minimum.
+  const minDuration = Math.min(minimumSelection.value, Math.max(0, nextEnd - minStart.value), maxDuration);
+  let duration = clamp(nextEnd - nextStart, minDuration, maxDuration);
+  // Recomposition can round up even when the duration itself is in bounds.
+  // Keep the untouched endpoint within machine precision, never above the track.
+  if (nextStart + duration > limit.value) duration = Math.max(0, duration - duration * Number.EPSILON);
   emit('update:start', nextStart);
   emit('update:duration', duration);
 }
