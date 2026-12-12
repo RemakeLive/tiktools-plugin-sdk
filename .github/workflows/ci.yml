@@ -2,12 +2,22 @@ name: Rust
 on:
   push:
   pull_request:
+  workflow_dispatch:
+    inputs:
+      forge:
+        description: 'Run only the experimental strict Forge Rust check on Linux'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   test:
+    # A skipped job can count as success for branch protection. Do not give
+    # a diagnostic dispatch the ordinary Rust check's name.
+    name: ${{ github.event_name == 'workflow_dispatch' && inputs.forge && 'Regular Rust check not requested (Forge)' || 'test' }}
+    if: github.event_name != 'workflow_dispatch' || !inputs.forge
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -18,3 +28,43 @@ jobs:
       - run: cargo test -p tiktools-plugin-sdk --features providers --locked
       - run: cargo check -p tiktools-plugin-sdk --features providers-no-provider --locked
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  forge:
+    name: Forge Rust workspace (manual only)
+    if: github.event_name == 'workflow_dispatch' && inputs.forge
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify and extract Forge v0.2.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup run 1.100.1 rustc -vV | grep -Fx 'commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf'
+          archive=forge-v0.2.0-x86_64-unknown-linux-gnu.tar.gz
+          root=$(mktemp -d "$RUNNER_TEMP/remakelive-forge.XXXXXXXX")
+          curl -fsSL --max-time 120 "https://github.com/0xtlt/forge/releases/download/v0.2.0/$archive" -o "$root/$archive"
+          cd "$root"
+          echo "d7393143ce863f1f8987c6c6735146918d42846a2f5b22df7fa3643b02dabcd1  $archive" | sha256sum --check
+          tar -xzf "$archive" ./bin/forge ./backend/librustc_codegen_forge.so
+          printf 'TIKTOOLS_FORGE_DIST=%s\n' "$root" >> "$GITHUB_ENV"
+      - name: Test the Rust workspace and optional providers in strict Forge
+        env:
+          RUSTC_WRAPPER: ''
+          FORGE_OFFLINE: '1'
+          FORGE_NO_LLVM_FALLBACK: '1'
+          FORGE_JOBS: '2'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export FORGE_HOME="$TIKTOOLS_FORGE_DIST/home"
+          export CARGO_TARGET_DIR="$TIKTOOLS_FORGE_DIST/target"
+          export FORGE_BACKEND="$TIKTOOLS_FORGE_DIST/backend/librustc_codegen_forge.so"
+          forge=("$TIKTOOLS_FORGE_DIST/bin/forge" +1.100.1)
+          "${forge[@]}" test --no-store --no-llvm-fallback --locked --jobs 2 --workspace
+          "${forge[@]}" test --no-store --no-llvm-fallback --locked --jobs 2 -p tiktools-plugin-sdk --features providers
+          # check verifies frontend/feature wiring only, not machine code.
+          "${forge[@]}" check --no-store --no-llvm-fallback --locked --jobs 2 -p tiktools-plugin-sdk --features providers-no-provider
