@@ -52,6 +52,19 @@ jobs:
         if: runner.os == 'Windows'
         with:
           arch: x64
+      - name: Pin the native MSVC linker on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # Git Bash can prepend Git's own link.exe even after MSVC setup.
+          if (-not $env:VCToolsInstallDir) {
+            throw 'MSVC setup did not provide VCToolsInstallDir'
+          }
+          $linker = Join-Path $env:VCToolsInstallDir 'bin\Hostx64\x64\link.exe'
+          if (-not (Test-Path -LiteralPath $linker -PathType Leaf)) {
+            throw "MSVC linker not found: $linker"
+          }
+          "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=$linker" >> $env:GITHUB_ENV
       - name: Use short build paths on Windows
         if: runner.os == 'Windows'
         shell: pwsh
