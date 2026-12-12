@@ -2,15 +2,27 @@ name: Rust
 on:
   push:
   pull_request:
+  workflow_dispatch:
+    inputs:
+      forge:
+        description: 'Run only the experimental strict Forge Rust check on Linux'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   test:
+    # A skipped job can count as success for branch protection. Do not give
+    # a diagnostic dispatch the ordinary Rust check's name.
+    name: ${{ github.event_name == 'workflow_dispatch' && inputs.forge && 'Regular Rust check not requested (Forge)' || 'test' }}
+    if: github.event_name != 'workflow_dispatch' || !inputs.forge
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
       - run: rustup default 1.100.0
       - run: cargo fmt --all -- --check
@@ -18,3 +30,88 @@ jobs:
       - run: cargo test -p tiktools-plugin-sdk --features providers --locked
       - run: cargo check -p tiktools-plugin-sdk --features providers-no-provider --locked
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  forge-scope:
+    name: Select optional Forge scope
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      rust: ${{ steps.scope.outputs.rust }}
+    steps:
+      # Keep the scope decision isolated from Jobs that execute Cargo/build
+      # scripts and can modify their own checkout. No Cargo runs here.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Test the Forge path policy
+        shell: bash
+        run: bash .github/scripts/forge-scope.test.sh
+      - name: Select the optional Forge lane
+        id: scope
+        shell: bash
+        env:
+          MERGE_SHA: ${{ github.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if ! bash .github/scripts/forge-scope.sh "$MERGE_SHA" "$BASE_SHA" >> "$GITHUB_OUTPUT"; then
+            echo '::warning::Forge pilot skipped because the tested merge could not be compared. Manual Forge remains available.'
+            echo 'rust=false' >> "$GITHUB_OUTPUT"
+          fi
+
+  forge:
+    name: Forge Rust workspace (pilot)
+    needs: [test, forge-scope]
+    # Manual Forge intentionally skips 'test'. On PRs, use the actual LLVM
+    # result and the local diff. Pushes never run this second Rust lane.
+    if: >-
+      ${{ !cancelled() && (
+        (github.event_name == 'workflow_dispatch' && inputs.forge) ||
+        (github.event_name == 'pull_request' && needs.test.result == 'success'
+          && needs.forge-scope.result == 'success' && needs.forge-scope.outputs.rust == 'true')
+      ) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      # Older workflow runs must not cancel Forge on a newer tested merge.
+      group: forge-sdk-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}-${{ github.sha }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify and extract Forge v0.2.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup run 1.100.1 rustc -vV | grep -Fx 'commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf'
+          archive=forge-v0.2.0-x86_64-unknown-linux-gnu.tar.gz
+          root=$(mktemp -d "$RUNNER_TEMP/remakelive-forge.XXXXXXXX")
+          curl -fsSL --max-time 120 "https://github.com/0xtlt/forge/releases/download/v0.2.0/$archive" -o "$root/$archive"
+          cd "$root"
+          echo "d7393143ce863f1f8987c6c6735146918d42846a2f5b22df7fa3643b02dabcd1  $archive" | sha256sum --check
+          tar -xzf "$archive" ./bin/forge ./backend/librustc_codegen_forge.so
+          printf 'TIKTOOLS_FORGE_DIST=%s\n' "$root" >> "$GITHUB_ENV"
+      - name: Fetch locked Cargo dependencies before offline Forge
+        env:
+          CARGO_NET_OFFLINE: 'false'
+        run: cargo +1.100.1 fetch --locked
+      - name: Test the Rust workspace and optional providers in strict Forge
+        env:
+          RUSTC_WRAPPER: ''
+          FORGE_OFFLINE: '1'
+          FORGE_NO_LLVM_FALLBACK: '1'
+          FORGE_JOBS: '2'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export FORGE_HOME="$TIKTOOLS_FORGE_DIST/home"
+          export CARGO_TARGET_DIR="$TIKTOOLS_FORGE_DIST/target"
+          export FORGE_BACKEND="$TIKTOOLS_FORGE_DIST/backend/librustc_codegen_forge.so"
+          forge=("$TIKTOOLS_FORGE_DIST/bin/forge" +1.100.1)
+          "${forge[@]}" test --no-store --no-llvm-fallback --locked --jobs 2 --workspace
+          "${forge[@]}" test --no-store --no-llvm-fallback --locked --jobs 2 -p tiktools-plugin-sdk --features providers
+          # check verifies frontend/feature wiring only, not machine code.
+          "${forge[@]}" check --no-store --no-llvm-fallback --locked --jobs 2 -p tiktools-plugin-sdk --features providers-no-provider
