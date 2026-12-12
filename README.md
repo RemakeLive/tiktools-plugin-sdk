@@ -1,2 +1,67 @@
-# tiktools-plugin-sdk
-Rust SDK and versioned contracts for TikTools plugins.
+# TikTools plugin SDK
+
+Rust contracts and runtime helpers for building plugins for [TikTools](https://github.com/RemakeLive/TikTools-app). This workspace extracts the plugin crates from the application at commit `58fa6aa073b3a50100a682d883710c4a8a8a97bc`, retaining their 4.7.0 versions, protocol and native ABI. Match the SDK revision to your target host: the crate version alone does not guarantee compatibility with every TikTools release.
+
+- `tiktools-plugin-api`: manifests, versioned messages, framing and native ABI types.
+- `tiktools-plugin-sdk`: the `Plugin` trait, typed calls and process/native adapters.
+- `tiktools-plugin-macros`: entry-point macros, re-exported by the SDK.
+- `tiktools-plugin-store`: typed document and file storage shared with the host.
+
+The workspace also includes a test-only loopback route server and the fixtures used by the original contract tests. Rust 1.100 or newer is required.
+
+## Build a process plugin
+
+For local integration, point `Cargo.toml` at the SDK workspace checkout:
+
+```toml
+[dependencies]
+tiktools-plugin-sdk = { path = "../tiktools-plugin-sdk/crates/tiktools-plugin-sdk" }
+```
+
+When the SDK revision is on GitHub, depend on its tested commit:
+
+```toml
+[dependencies]
+tiktools-plugin-sdk = { git = "https://github.com/RemakeLive/tiktools-plugin-sdk.git", rev = "REVISION" }
+```
+
+Implement the trait and export the process entry point:
+
+```rust
+use tiktools_plugin_sdk::prelude::*;
+
+#[derive(Default)]
+struct Hello;
+
+impl Plugin for Hello {
+    fn action(&mut self, _: &PluginContext, _: ActionCall) -> PluginResult<ActionResult> {
+        Ok(ActionResult::summary("Hello from the plugin"))
+    }
+}
+
+tiktools_process_plugin!(Hello);
+```
+
+The host communicates with this process over framed stdin/stdout. Send diagnostic output to stderr. The [example implementation](examples/process-plugin/src/main.rs) includes a [manifest](examples/process-plugin/plugin.json) and a [protocol test](examples/process-plugin/tests/protocol.rs). Build it with `cargo build -p example-process-plugin --locked` and package the executable at the path selected by the manifest. When staging manually on Windows, set the entry to `example-process-plugin.exe`. For native plugins, `tiktools_export_native_plugin!` exposes the versioned C ABI. See the [native macro tests](crates/tiktools-plugin-sdk/tests/native_macro.rs).
+
+## Features
+
+The SDK has no default features. `http-client` enables the HTTP helper with reqwest's rustls provider; `providers` adds native package download and staging support and includes `http-client`. For an embedding application that installs its own rustls provider, the corresponding `http-client-no-provider` and `providers-no-provider` features leave provider installation to the application. Select the pair appropriate for your runtime. The API, macros and store do not need these features.
+
+## Development
+
+Run checks sequentially on memory-constrained machines:
+
+```sh
+cargo fmt --all -- --check
+cargo test --workspace --locked
+cargo test -p tiktools-plugin-sdk --features providers --locked
+cargo check -p tiktools-plugin-sdk --features providers-no-provider --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+```
+
+The workspace `Cargo.lock` is checked in for reproducible development and CI.
+
+## License
+
+[MIT](LICENSE), copyright 2026 nglmercer.

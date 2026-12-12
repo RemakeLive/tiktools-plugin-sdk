@@ -1,0 +1,1016 @@
+{
+  "schemaVersion": 3,
+  "id": "sonicboom.server",
+  "name": "SonicBoom Server",
+  "version": "1.0.0",
+  "publisher": "tiktools",
+  "license": "MIT",
+  "engines": {
+    "tiktools": ">=0.3.3, <5.0.0"
+  },
+  "categories": [
+    "audio",
+    "chat"
+  ],
+  "repository": "https://github.com/nglmercer/plugins-example-tiktools",
+  "description": "Speak chat and events through a local or remote SonicBoom TTS server. The plugin owns its backend policy and isolated UI; the host enforces capabilities and ownership.",
+  "longDescription": "Speak chat and events through a local or remote SonicBoom TTS server over plain HTTP. The plugin backend owns TTS policy and the isolated UI; the host interprets HTTP actions and enforces capabilities.\n\n- Voices and audio outputs load live from the server\n- API tokens are required when server authentication is enabled, including loopback\n- Track server playback and skip, pause, resume or clear the queue",
+  "icon": "voice",
+  "tags": [
+    "tts",
+    "voice",
+    "chat",
+    "server"
+  ],
+  "runtime": "process",
+  "capabilities": [
+    "http.request",
+    "events.subscribe",
+    "events.publish",
+    "points.write"
+  ],
+  "permissions": [
+    "network.bind"
+  ],
+  "http": {
+    "baseUrl": "{{ settings.serverUrl }}",
+    "timeoutMs": 10000,
+    "auth": {
+      "type": "bearer",
+      "tokenSetting": "apiToken"
+    },
+    "health": {
+      "path": "/api/info",
+      "strategy": "sonicboom",
+      "authProbePath": "/api/tts/plugin/providers",
+      "timeoutMs": 5000
+    },
+    "tokenProvisioning": {
+      "strategy": "admin-form"
+    }
+  },
+  "actionTypes": [
+    {
+      "id": "sonicboom.server.speak",
+      "version": 1,
+      "title": {
+        "default": "Speak with SonicBoom",
+        "i18key": "sonicboom.server.speak.title"
+      },
+      "description": {
+        "default": "Send text to the SonicBoom server for speech synthesis.",
+        "i18key": "sonicboom.server.speak.description"
+      },
+      "tag": "tts",
+      "requiredCapabilities": [
+        "http.request"
+      ],
+      "fields": [
+        {
+          "key": "text",
+          "label": {
+            "default": "Text",
+            "i18key": "sonicboom.server.speak.text.label"
+          },
+          "kind": "text",
+          "value": "{{ event.intel.comment.tts.text }}",
+          "template": true,
+          "placeholder": "{{ event.intel.comment.tts.text }}",
+          "hint": {
+            "default": "Spoken text. Event placeholders render before sending.",
+            "i18key": "sonicboom.server.speak.text.hint"
+          }
+        },
+        {
+          "key": "provider",
+          "label": {
+            "default": "TTS provider",
+            "i18key": "sonicboom.server.speak.provider.label"
+          },
+          "kind": "select",
+          "value": "supertonic",
+          "optionsFrom": "plugin-action-options:sonicboom.server.speak:provider"
+        },
+        {
+          "key": "voice",
+          "label": {
+            "default": "Voice",
+            "i18key": "sonicboom.server.speak.voice.label"
+          },
+          "kind": "select",
+          "value": "",
+          "optionsFrom": "plugin-action-options:sonicboom.server.speak:voice",
+          "hint": {
+            "default": "Voices load live from the server. Empty keeps the server default.",
+            "i18key": "sonicboom.server.speak.voice.hint"
+          }
+        },
+        {
+          "key": "language",
+          "label": {
+            "default": "Language",
+            "i18key": "sonicboom.server.speak.language.label"
+          },
+          "kind": "text",
+          "value": "en",
+          "placeholder": "en"
+        },
+        {
+          "key": "playNow",
+          "label": {
+            "default": "Interrupt and play now",
+            "i18key": "sonicboom.server.speak.playNow.label"
+          },
+          "kind": "boolean",
+          "value": "false",
+          "advanced": true
+        },
+        {
+          "key": "stripPrefix",
+          "label": {
+            "default": "Strip prefix",
+            "i18key": "sonicboom.server.speak.stripPrefix.label"
+          },
+          "kind": "text",
+          "value": "",
+          "template": true,
+          "advanced": true,
+          "hint": {
+            "default": "Remove this prefix (for example a chat command like !voice) from the start of the text before speaking. Placeholders render first.",
+            "i18key": "sonicboom.server.speak.stripPrefix.hint"
+          }
+        }
+      ],
+      "http": {
+        "method": "POST",
+        "path": "/api/tts/play?provider={{ config.provider }}&voice={{ config.voice }}&lang={{ config.language }}&play_now={{ config.playNow }}",
+        "headers": {
+          "Content-Type": "text/plain"
+        },
+        "body": "{{ config.text }}",
+        "bodyTransforms": [
+          {
+            "op": "strip-prefix",
+            "value": "{{ config.stripPrefix }}"
+          }
+        ],
+        "defaultsFromSettings": {
+          "provider": [
+            "/tts/providerId"
+          ],
+          "voice": [
+            "/tts/defaultVoice",
+            "/defaultVoice"
+          ],
+          "language": [
+            "/tts/language",
+            "/defaultLanguage"
+          ]
+        },
+        "timeoutMs": 15000,
+        "timeoutByField": {
+          "field": "provider",
+          "defaultMs": 15000,
+          "values": {
+            "supertonic": 15000,
+            "pocket-tts": 60000,
+            "qwen3-gguf": 180000
+          }
+        }
+      },
+      "optionSources": {
+        "voice": {
+          "path": "/api/tts/plugin/voices",
+          "params": {
+            "provider": "{{ config.provider }}"
+          },
+          "timeoutMs": 8000
+        },
+        "voiceStored": {
+          "path": "/api/tts/plugin/voices",
+          "params": {
+            "provider": "{{ settings.tts.providerId }}"
+          },
+          "timeoutMs": 8000
+        },
+        "provider": {
+          "path": "/api/tts/plugin/providers",
+          "timeoutMs": 8000
+        }
+      }
+    },
+    {
+      "id": "sonicboom.server.set-output-device",
+      "version": 1,
+      "title": {
+        "default": "Set SonicBoom audio output",
+        "i18key": "sonicboom.server.set-output-device.title"
+      },
+      "description": {
+        "default": "Switch the audio output device used by the SonicBoom server for playback.",
+        "i18key": "sonicboom.server.set-output-device.description"
+      },
+      "tag": "tts",
+      "requiredCapabilities": [
+        "http.request"
+      ],
+      "fields": [
+        {
+          "key": "device",
+          "label": {
+            "default": "Audio output",
+            "i18key": "sonicboom.server.set-output-device.device.label"
+          },
+          "kind": "select",
+          "value": "default",
+          "optionsFrom": "plugin-action-options:sonicboom.server.set-output-device:device",
+          "hint": {
+            "default": "Outputs load live from the server. System Default always plays through the server's default device.",
+            "i18key": "sonicboom.server.set-output-device.device.hint"
+          }
+        }
+      ],
+      "http": {
+        "method": "POST",
+        "path": "/api/audio/output",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": "{\"device\":\"{{ config.device }}\"}",
+        "timeoutMs": 10000
+      },
+      "optionSources": {
+        "device": {
+          "path": "/api/audio/devices",
+          "itemsPath": "devices",
+          "valuePath": "id",
+          "labelPath": "name",
+          "timeoutMs": 8000
+        }
+      }
+    },
+    {
+      "id": "sonicboom.server.skip",
+      "version": 1,
+      "title": {
+        "default": "Skip current audio",
+        "i18key": "sonicboom.server.skip.title"
+      },
+      "description": {
+        "default": "Skip current audio on the SonicBoom server.",
+        "i18key": "sonicboom.server.skip.description"
+      },
+      "tag": "tts",
+      "requiredCapabilities": [
+        "http.request"
+      ],
+      "fields": [],
+      "http": {
+        "method": "POST",
+        "path": "/api/queue/next",
+        "timeoutMs": 5000
+      }
+    },
+    {
+      "id": "sonicboom.server.pause",
+      "version": 1,
+      "title": {
+        "default": "Pause audio",
+        "i18key": "sonicboom.server.pause.title"
+      },
+      "description": {
+        "default": "Pause audio on the SonicBoom server.",
+        "i18key": "sonicboom.server.pause.description"
+      },
+      "tag": "tts",
+      "requiredCapabilities": [
+        "http.request"
+      ],
+      "fields": [],
+      "http": {
+        "method": "POST",
+        "path": "/api/queue/pause",
+        "timeoutMs": 5000
+      }
+    },
+    {
+      "id": "sonicboom.server.resume",
+      "version": 1,
+      "title": {
+        "default": "Resume audio",
+        "i18key": "sonicboom.server.resume.title"
+      },
+      "description": {
+        "default": "Resume audio on the SonicBoom server.",
+        "i18key": "sonicboom.server.resume.description"
+      },
+      "tag": "tts",
+      "requiredCapabilities": [
+        "http.request"
+      ],
+      "fields": [],
+      "http": {
+        "method": "POST",
+        "path": "/api/queue/resume",
+        "timeoutMs": 5000
+      }
+    },
+    {
+      "id": "sonicboom.server.stop",
+      "version": 1,
+      "title": {
+        "default": "Stop and clear audio queue",
+        "i18key": "sonicboom.server.stop.title"
+      },
+      "description": {
+        "default": "Stop and clear audio queue on the SonicBoom server.",
+        "i18key": "sonicboom.server.stop.description"
+      },
+      "tag": "tts",
+      "requiredCapabilities": [
+        "http.request"
+      ],
+      "fields": [],
+      "http": {
+        "method": "POST",
+        "path": "/api/queue/stop",
+        "timeoutMs": 5000
+      }
+    },
+    {
+      "id": "sonicboom.server.playback-status",
+      "version": 1,
+      "title": {
+        "default": "Track server audio playback",
+        "i18key": "sonicboom.server.playback-status.title"
+      },
+      "description": {
+        "default": "Read a sanitized snapshot of the server audio queue.",
+        "i18key": "sonicboom.server.playback-status.description"
+      },
+      "tag": "tts",
+      "requiredCapabilities": [
+        "http.request"
+      ],
+      "fields": []
+    }
+  ],
+  "settings": {
+    "schema": {
+      "type": "object",
+      "properties": {
+        "serverUrl": {
+          "type": "string",
+          "format": "uri",
+          "title": "Server URL",
+          "description": "Base URL of the SonicBoom server.",
+          "default": "http://127.0.0.1:17842"
+        },
+        "apiToken": {
+          "type": "string",
+          "title": "API token",
+          "description": "API token from the SonicBoom admin panel (Tokens page), sent as a Bearer credential. This is not the admin password. Required when the server runs with SONICBOOM_AUTH_REQUIRED=true (the default), even on this machine. Use Get API token below to mint one with your admin login instead of copying it by hand.",
+          "secret": true
+        },
+        "defaultVoice": {
+          "type": "string",
+          "title": "Default voice",
+          "description": "Preferred voice for new actions and templates."
+        },
+        "defaultLanguage": {
+          "type": "string",
+          "title": "Default language",
+          "description": "Language code sent with speech requests.",
+          "default": "en",
+          "enum": [
+            "en",
+            "es"
+          ]
+        }
+      }
+    },
+    "uiHints": {
+      "fields": {
+        "serverUrl": {
+          "placeholder": "http://127.0.0.1:17842"
+        },
+        "apiToken": {
+          "secret": true
+        },
+        "defaultVoice": {
+          "optionsFrom": "plugin-action-options:sonicboom.server.speak:voiceStored",
+          "advanced": true
+        },
+        "defaultLanguage": {
+          "advanced": true
+        }
+      }
+    }
+  },
+  "templates": [
+    {
+      "templateVersion": 1,
+      "id": "chat-tts",
+      "title": {
+        "default": "Chat command to speech",
+        "i18key": "sonicboom.server.template.chat-tts.title"
+      },
+      "description": {
+        "default": "Speak chat messages that start with a command prefix through SonicBoom TTS. Apply it once per voice preset (!voice1, !voice2…).",
+        "i18key": "sonicboom.server.template.chat-tts.description"
+      },
+      "icon": "voice",
+      "params": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "title": {
+              "default": "Command prefix",
+              "i18key": "automations.builtinTemplates.paramCommand"
+            },
+            "default": "!voice"
+          },
+          "voice": {
+            "type": "string",
+            "title": {
+              "default": "Voice",
+              "i18key": "sonicboom.server.speak.voice.label"
+            },
+            "default": "",
+            "optionsFrom": "plugin-action-options:sonicboom.server.speak:voice"
+          },
+          "provider": {
+            "type": "string",
+            "title": {
+              "default": "TTS provider",
+              "i18key": "sonicboom.server.speak.provider.label"
+            },
+            "default": "",
+            "optionsFrom": "plugin-action-options:sonicboom.server.speak:provider"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      },
+      "actions": [
+        {
+          "name": "Speak command",
+          "typeId": "sonicboom.server.speak",
+          "config": {
+            "text": "{{ event.intel.comment.tts.text }}",
+            "provider": "{{ params.provider }}",
+            "voice": "{{ params.voice }}",
+            "language": "",
+            "playNow": "false",
+            "stripPrefix": "{{ params.command }}"
+          }
+        }
+      ],
+      "event": {
+        "name": "Chat TTS command",
+        "trigger": "tiktok.chat",
+        "filters": [
+          {
+            "path": "event.data.comment",
+            "operator": "starts-with",
+            "value": "{{ params.command }}"
+          }
+        ]
+      }
+    },
+    {
+      "templateVersion": 1,
+      "id": "gift-tts",
+      "title": {
+        "default": "Gift speech alert",
+        "i18key": "sonicboom.server.template.gift-tts.title"
+      },
+      "description": {
+        "default": "Announce a gift through SonicBoom TTS when it arrives.",
+        "i18key": "sonicboom.server.template.gift-tts.description"
+      },
+      "icon": "voice",
+      "params": {
+        "type": "object",
+        "properties": {
+          "giftName": {
+            "type": "string",
+            "title": {
+              "default": "Gift name",
+              "i18key": "automations.builtinTemplates.paramGiftName"
+            },
+            "default": "Rose"
+          },
+          "voice": {
+            "type": "string",
+            "title": {
+              "default": "Voice",
+              "i18key": "sonicboom.server.speak.voice.label"
+            },
+            "default": "",
+            "optionsFrom": "plugin-action-options:sonicboom.server.speak:voice"
+          },
+          "provider": {
+            "type": "string",
+            "title": {
+              "default": "TTS provider",
+              "i18key": "sonicboom.server.speak.provider.label"
+            },
+            "default": "",
+            "optionsFrom": "plugin-action-options:sonicboom.server.speak:provider"
+          }
+        },
+        "required": [
+          "giftName"
+        ]
+      },
+      "actions": [
+        {
+          "name": "Announce gift",
+          "typeId": "sonicboom.server.speak",
+          "config": {
+            "text": "{{ event.user.nickname }} sent {{ event.data.giftName }}",
+            "provider": "{{ params.provider }}",
+            "voice": "{{ params.voice }}",
+            "language": "",
+            "playNow": "false",
+            "stripPrefix": ""
+          }
+        }
+      ],
+      "event": {
+        "name": "Gift TTS",
+        "trigger": "tiktok.gift",
+        "filters": [
+          {
+            "path": "event.data.giftName",
+            "operator": "eq",
+            "value": "{{ params.giftName }}"
+          }
+        ]
+      }
+    }
+  ],
+  "pages": [
+    {
+      "id": "connection",
+      "title": {
+        "default": "Connection",
+        "i18key": "sonicboom.server.page.connection.title"
+      },
+      "icon": "radio",
+      "sections": [
+        {
+          "kind": "text",
+          "text": {
+            "default": "Point TikTools at a SonicBoom server, then test the connection before building automations.",
+            "i18key": "sonicboom.server.page.connection.intro"
+          }
+        },
+        {
+          "kind": "connection"
+        }
+      ]
+    },
+    {
+      "id": "tts",
+      "title": {
+        "default": "TTS",
+        "i18key": "sonicboom.server.page.tts.title"
+      },
+      "icon": "voice",
+      "sections": [
+        {
+          "kind": "text",
+          "text": {
+            "default": "Choose the voice and server-side audio output used for SonicBoom playback. Audio outputs are discovered from the connected SonicBoom server.",
+            "i18key": "sonicboom.server.page.tts.intro"
+          }
+        },
+        {
+          "kind": "tts",
+          "actionType": "sonicboom.server.speak",
+          "voicesFrom": "plugin-action-options:sonicboom.server.speak:voiceStored",
+          "outputsFrom": "plugin-action-options:sonicboom.server.set-output-device:device"
+        }
+      ]
+    }
+  ],
+  "entry": "backend/dist/sonicboom-backend",
+  "eventTypes": [
+    {
+      "type": "sonicboom.speech-status",
+      "title": {
+        "default": "Speech diagnostics"
+      }
+    }
+  ],
+  "eventSubscriptions": [
+    "live.enriched-event",
+    "live.disconnected",
+    "plugin.settings-changed"
+  ],
+  "ui": {
+    "apiVersion": 1,
+    "mode": "webview",
+    "entry": "ui/index.html",
+    "pages": [
+      {
+        "id": "tts",
+        "title": {
+          "default": "Text to Speech",
+          "i18key": ""
+        },
+        "icon": "voice"
+      }
+    ]
+  },
+  "guides": [
+    {
+      "id": "speak-action",
+      "kind": "automation-action",
+      "actionType": "sonicboom.server.speak",
+      "mode": "both",
+      "title": {
+        "default": "Create a SonicBoom voice action",
+        "i18key": "sonicboom.server.guide.speak.title"
+      },
+      "description": {
+        "default": "Configure the text, provider and voice used to speak chat messages aloud.",
+        "i18key": "sonicboom.server.guide.speak.description"
+      },
+      "icon": "volume",
+      "steps": [
+        {
+          "id": "editor",
+          "target": {
+            "kind": "editor"
+          },
+          "title": {
+            "default": "A reusable speech action",
+            "i18key": "sonicboom.server.guide.speak.editor.title"
+          },
+          "description": {
+            "default": "This action sends text to SonicBoom. It can be shared by several events, and the guide does not save it for you.",
+            "i18key": "sonicboom.server.guide.speak.editor.description"
+          }
+        },
+        {
+          "id": "text",
+          "target": {
+            "kind": "field",
+            "key": "text"
+          },
+          "title": {
+            "default": "Choose what is spoken",
+            "i18key": "sonicboom.server.guide.speak.text.title"
+          },
+          "description": {
+            "default": "Write the message template. Placeholders such as {{ event.intel.comment.tts.text }} are replaced with live event data before speech synthesis.",
+            "i18key": "sonicboom.server.guide.speak.text.description"
+          }
+        },
+        {
+          "id": "provider",
+          "target": {
+            "kind": "field",
+            "key": "provider"
+          },
+          "title": {
+            "default": "Choose the speech provider",
+            "i18key": "sonicboom.server.guide.speak.provider.title"
+          },
+          "description": {
+            "default": "SonicBoom loads the providers configured on its server. Pick the engine that should synthesize this message.",
+            "i18key": "sonicboom.server.guide.speak.provider.description"
+          }
+        },
+        {
+          "id": "voice",
+          "target": {
+            "kind": "field",
+            "key": "voice"
+          },
+          "title": {
+            "default": "Choose a voice",
+            "i18key": "sonicboom.server.guide.speak.voice.title"
+          },
+          "description": {
+            "default": "Voices are loaded live from SonicBoom. Leave the field empty to use the server default.",
+            "i18key": "sonicboom.server.guide.speak.voice.description"
+          }
+        },
+        {
+          "id": "language",
+          "target": {
+            "kind": "field",
+            "key": "language"
+          },
+          "title": {
+            "default": "Set the language",
+            "i18key": "sonicboom.server.guide.speak.language.title"
+          },
+          "description": {
+            "default": "Use a language code such as en or es when the selected provider needs it.",
+            "i18key": "sonicboom.server.guide.speak.language.description"
+          }
+        },
+        {
+          "id": "play-now",
+          "target": {
+            "kind": "field",
+            "key": "playNow"
+          },
+          "title": {
+            "default": "Queue or interrupt",
+            "i18key": "sonicboom.server.guide.speak.playNow.title"
+          },
+          "description": {
+            "default": "Enable this to interrupt current playback and speak immediately. Leave it off to add the message to the normal queue.",
+            "i18key": "sonicboom.server.guide.speak.playNow.description"
+          }
+        },
+        {
+          "id": "permissions",
+          "target": {
+            "kind": "permissions"
+          },
+          "title": {
+            "default": "Review network access",
+            "i18key": "sonicboom.server.guide.speak.permissions.title"
+          },
+          "description": {
+            "default": "This action needs HTTP access to the SonicBoom server. Review the permission before enabling the action in a live automation.",
+            "i18key": "sonicboom.server.guide.speak.permissions.description"
+          }
+        }
+      ]
+    }
+  ],
+  "translations": {
+    "es": {
+      "sonicboom.server.page.connection.intro": "Apunta TikTools a un servidor SonicBoom y prueba la conexión antes de crear automatizaciones.",
+      "sonicboom.server.page.connection.title": "Conexión",
+      "sonicboom.server.page.tts.intro": "Elige la voz y la salida de audio del servidor para la reproducción de SonicBoom. Las salidas se descubren desde el servidor SonicBoom conectado.",
+      "sonicboom.server.page.tts.title": "TTS",
+      "sonicboom.server.set-output-device.description": "Cambia el dispositivo de salida de audio que usa el servidor SonicBoom para la reproducción.",
+      "sonicboom.server.set-output-device.device.hint": "Las salidas se cargan en vivo desde el servidor. System Default siempre reproduce por el dispositivo predeterminado del servidor.",
+      "sonicboom.server.set-output-device.device.label": "Salida de audio",
+      "sonicboom.server.set-output-device.title": "Establecer salida de audio de SonicBoom",
+      "sonicboom.server.speak.description": "Envía texto al servidor SonicBoom para la síntesis de voz.",
+      "sonicboom.server.speak.language.label": "Idioma",
+      "sonicboom.server.speak.playNow.label": "Interrumpir y reproducir ahora",
+      "sonicboom.server.speak.provider.label": "Proveedor de TTS",
+      "sonicboom.server.speak.stripPrefix.hint": "Elimina este prefijo (por ejemplo un comando de chat como !voice) del inicio del texto antes de hablar. Los placeholders se renderizan primero.",
+      "sonicboom.server.speak.stripPrefix.label": "Quitar prefijo",
+      "sonicboom.server.speak.text.hint": "Texto hablado. Los placeholders del evento se renderizan antes de enviar.",
+      "sonicboom.server.speak.text.label": "Texto",
+      "sonicboom.server.speak.title": "Hablar con SonicBoom",
+      "sonicboom.server.speak.voice.hint": "Las voces se cargan en vivo desde el servidor. Vacío mantiene la predeterminada del servidor.",
+      "sonicboom.server.speak.voice.label": "Voz",
+      "sonicboom.server.template.chat-tts.description": "Lee por TTS los mensajes que empiezan con un prefijo de comando en SonicBoom. Aplícalo una vez por preset de voz (!voice1, !voice2…).",
+      "sonicboom.server.template.chat-tts.title": "Comando de chat a voz",
+      "sonicboom.server.template.gift-tts.title": "Alerta de voz por regalo",
+      "sonicboom.server.template.gift-tts.description": "Anuncia un regalo por TTS de SonicBoom cuando llega.",
+      "sonicboom.server.guide.speak.title": "Crear una acción de voz con SonicBoom",
+      "sonicboom.server.guide.speak.description": "Configura el texto, el proveedor y la voz que leerán mensajes del chat en voz alta.",
+      "sonicboom.server.guide.speak.editor.title": "Una acción de voz reutilizable",
+      "sonicboom.server.guide.speak.editor.description": "Esta acción envía texto a SonicBoom. Puede compartirse entre varios eventos y la guía no la guarda por ti.",
+      "sonicboom.server.guide.speak.text.title": "Elige qué se dice",
+      "sonicboom.server.guide.speak.text.description": "Escribe la plantilla del mensaje. Los placeholders como {{ event.intel.comment.tts.text }} se reemplazan con datos del evento antes de sintetizar la voz.",
+      "sonicboom.server.guide.speak.provider.title": "Elige el proveedor de voz",
+      "sonicboom.server.guide.speak.provider.description": "SonicBoom carga los proveedores configurados en su servidor. Elige el motor que debe sintetizar este mensaje.",
+      "sonicboom.server.guide.speak.voice.title": "Elige una voz",
+      "sonicboom.server.guide.speak.voice.description": "Las voces se cargan en vivo desde SonicBoom. Deja el campo vacío para usar la voz predeterminada del servidor.",
+      "sonicboom.server.guide.speak.language.title": "Define el idioma",
+      "sonicboom.server.guide.speak.language.description": "Usa un código de idioma como en o es cuando el proveedor seleccionado lo necesite.",
+      "sonicboom.server.guide.speak.playNow.title": "Encolar o interrumpir",
+      "sonicboom.server.guide.speak.playNow.description": "Actívalo para interrumpir la reproducción actual y hablar de inmediato. Déjalo desactivado para añadir el mensaje a la cola normal.",
+      "sonicboom.server.guide.speak.permissions.title": "Revisa el acceso de red",
+      "sonicboom.server.guide.speak.permissions.description": "Esta acción necesita acceso HTTP al servidor SonicBoom. Revisa el permiso antes de activarla en una automatización en vivo.",
+      "sonicboom.server.skip.title": "Saltar audio actual",
+      "sonicboom.server.skip.description": "Omita el audio actual en el servidor SonicBoom.",
+      "sonicboom.server.pause.title": "Pausar audio",
+      "sonicboom.server.pause.description": "Pausa el audio en el servidor SonicBoom.",
+      "sonicboom.server.resume.title": "Reanudar audio",
+      "sonicboom.server.resume.description": "Reanude el audio en el servidor SonicBoom.",
+      "sonicboom.server.stop.title": "Detener y vaciar la cola de audio",
+      "sonicboom.server.stop.description": "Detenga y borre la cola de audio en el servidor SonicBoom.",
+      "sonicboom.server.playback-status.title": "Monitorizar reproducción de audio del servidor",
+      "sonicboom.server.playback-status.description": "Lea una instantánea desinfectada de la cola de audio del servidor."
+    },
+    "fr": {
+      "sonicboom.server.page.connection.intro": "Pointez TikTools vers un serveur SonicBoom, puis testez la connexion avant de créer des automatisations.",
+      "sonicboom.server.page.connection.title": "Connexion",
+      "sonicboom.server.page.tts.intro": "Choisissez la voix et la sortie audio côté serveur utilisées pour la lecture SonicBoom. Les sorties audio sont découvertes depuis le serveur SonicBoom connecté.",
+      "sonicboom.server.page.tts.title": "TTS",
+      "sonicboom.server.set-output-device.description": "Change le périphérique de sortie audio utilisé par le serveur SonicBoom pour la lecture.",
+      "sonicboom.server.set-output-device.device.hint": "Les sorties se chargent en direct depuis le serveur. System Default joue toujours via le périphérique par défaut du serveur.",
+      "sonicboom.server.set-output-device.device.label": "Sortie audio",
+      "sonicboom.server.set-output-device.title": "Définir la sortie audio de SonicBoom",
+      "sonicboom.server.speak.description": "Envoie du texte au serveur SonicBoom pour la synthèse vocale.",
+      "sonicboom.server.speak.language.label": "Langue",
+      "sonicboom.server.speak.playNow.label": "Interrompre et lire maintenant",
+      "sonicboom.server.speak.provider.label": "Fournisseur TTS",
+      "sonicboom.server.speak.stripPrefix.hint": "Supprime ce préfixe (par exemple une commande de chat comme !voice) du début du texte avant la lecture. Les placeholders sont d'abord rendus.",
+      "sonicboom.server.speak.stripPrefix.label": "Supprimer le préfixe",
+      "sonicboom.server.speak.text.hint": "Texte parlé. Les placeholders de l'événement sont rendus avant l'envoi.",
+      "sonicboom.server.speak.text.label": "Texte",
+      "sonicboom.server.speak.title": "Parler avec SonicBoom",
+      "sonicboom.server.speak.voice.hint": "Les voix se chargent en direct depuis le serveur. Vide conserve la voix par défaut du serveur.",
+      "sonicboom.server.speak.voice.label": "Voix",
+      "sonicboom.server.template.chat-tts.description": "Prononce en TTS les messages commençant par un préfixe de commande via SonicBoom. À appliquer une fois par preset de voix (!voice1, !voice2…).",
+      "sonicboom.server.template.chat-tts.title": "Commande de chat en voix",
+      "sonicboom.server.template.gift-tts.title": "Annonce vocale de cadeau",
+      "sonicboom.server.template.gift-tts.description": "Annonce un cadeau en TTS SonicBoom à son arrivée.",
+      "sonicboom.server.guide.speak.title": "Créer une action vocale SonicBoom",
+      "sonicboom.server.guide.speak.description": "Configurez le texte, le fournisseur et la voix utilisés pour lire les messages du chat à voix haute.",
+      "sonicboom.server.guide.speak.editor.title": "Une action vocale réutilisable",
+      "sonicboom.server.guide.speak.editor.description": "Cette action envoie du texte à SonicBoom. Elle peut être partagée par plusieurs événements et le guide ne l’enregistre pas pour vous.",
+      "sonicboom.server.guide.speak.text.title": "Choisissez ce qui est dit",
+      "sonicboom.server.guide.speak.text.description": "Écrivez le modèle du message. Les placeholders comme {{ event.intel.comment.tts.text }} sont remplacés par les données de l’événement avant la synthèse.",
+      "sonicboom.server.guide.speak.provider.title": "Choisissez le fournisseur vocal",
+      "sonicboom.server.guide.speak.provider.description": "SonicBoom charge les fournisseurs configurés sur son serveur. Choisissez le moteur qui doit synthétiser ce message.",
+      "sonicboom.server.guide.speak.voice.title": "Choisissez une voix",
+      "sonicboom.server.guide.speak.voice.description": "Les voix sont chargées en direct depuis SonicBoom. Laissez le champ vide pour utiliser la voix du serveur par défaut.",
+      "sonicboom.server.guide.speak.language.title": "Définissez la langue",
+      "sonicboom.server.guide.speak.language.description": "Utilisez un code de langue comme en ou es lorsque le fournisseur sélectionné en a besoin.",
+      "sonicboom.server.guide.speak.playNow.title": "File ou interruption",
+      "sonicboom.server.guide.speak.playNow.description": "Activez cette option pour interrompre la lecture en cours et parler immédiatement. Laissez-la désactivée pour ajouter le message à la file normale.",
+      "sonicboom.server.guide.speak.permissions.title": "Vérifiez l’accès réseau",
+      "sonicboom.server.guide.speak.permissions.description": "Cette action nécessite un accès HTTP au serveur SonicBoom. Vérifiez la permission avant de l’activer dans une automatisation en direct.",
+      "sonicboom.server.skip.title": "Ignorer l'audio actuel",
+      "sonicboom.server.skip.description": "Ignorer l'audio actuel sur le serveur SonicBoom.",
+      "sonicboom.server.pause.title": "Mettre le son en pause",
+      "sonicboom.server.pause.description": "Mettez l'audio en pause sur le serveur SonicBoom.",
+      "sonicboom.server.resume.title": "Reprendre l'audio",
+      "sonicboom.server.resume.description": "Reprenez l'audio sur le serveur SonicBoom.",
+      "sonicboom.server.stop.title": "Arrêter et vider la file audio",
+      "sonicboom.server.stop.description": "Arrêtez et effacez la file d'attente audio sur le serveur SonicBoom.",
+      "sonicboom.server.playback-status.title": "Suivre la lecture audio du serveur",
+      "sonicboom.server.playback-status.description": "Lisez un instantané nettoyé de la file d’attente audio du serveur."
+    },
+    "ja": {
+      "sonicboom.server.page.connection.intro": "TikToolsをSonicBoomサーバーに接続し、自動化を作成する前に接続をテストしてください。",
+      "sonicboom.server.page.connection.title": "接続",
+      "sonicboom.server.page.tts.intro": "SonicBoomの再生に使用する音声とサーバー側のオーディオ出力を選択します。オーディオ出力は接続されたSonicBoomサーバーから検出されます。",
+      "sonicboom.server.page.tts.title": "TTS",
+      "sonicboom.server.set-output-device.description": "SonicBoomサーバーが再生に使用するオーディオ出力デバイスを切り替えます。",
+      "sonicboom.server.set-output-device.device.hint": "出力はサーバーからライブで読み込まれます。System Defaultは常にサーバーのデフォルトデバイスで再生されます。",
+      "sonicboom.server.set-output-device.device.label": "オーディオ出力",
+      "sonicboom.server.set-output-device.title": "SonicBoomのオーディオ出力を設定",
+      "sonicboom.server.speak.description": "テキストをSonicBoomサーバーに送信して音声合成します。",
+      "sonicboom.server.speak.language.label": "言語",
+      "sonicboom.server.speak.playNow.label": "中断して今すぐ再生",
+      "sonicboom.server.speak.provider.label": "TTSプロバイダー",
+      "sonicboom.server.speak.stripPrefix.hint": "読み上げ前にテキストの先頭からこのプレフィックス（!voiceなどのチャットコマンド）を取り除きます。プレースホルダーは先にレンダリングされます。",
+      "sonicboom.server.speak.stripPrefix.label": "プレフィックスを除去",
+      "sonicboom.server.speak.text.hint": "読み上げるテキスト。イベントのプレースホルダーは送信前にレンダリングされます。",
+      "sonicboom.server.speak.text.label": "テキスト",
+      "sonicboom.server.speak.title": "SonicBoomで読み上げ",
+      "sonicboom.server.speak.voice.hint": "音声はサーバーからライブで読み込まれます。空欄の場合はサーバーのデフォルトを使用します。",
+      "sonicboom.server.speak.voice.label": "ボイス",
+      "sonicboom.server.template.chat-tts.description": "コマンドプレフィックスで始まるチャットメッセージをSonicBoom TTSで読み上げます。音声プリセットごとに1回適用してください（!voice1、!voice2…）。",
+      "sonicboom.server.template.chat-tts.title": "チャットコマンドを音声読み上げ",
+      "sonicboom.server.template.gift-tts.title": "ギフト音声アナウンス",
+      "sonicboom.server.template.gift-tts.description": "ギフトが届いたときにSonicBoom TTSでアナウンスします。",
+      "sonicboom.server.guide.speak.title": "SonicBoom音声アクションを作成",
+      "sonicboom.server.guide.speak.description": "チャットメッセージを読み上げるテキスト・プロバイダ・音声を設定します。",
+      "sonicboom.server.guide.speak.editor.title": "再利用できる音声アクション",
+      "sonicboom.server.guide.speak.editor.description": "このアクションはテキストをSonicBoomへ送信します。複数のイベントで共有でき、ガイドが自動保存することはありません。",
+      "sonicboom.server.guide.speak.text.title": "読み上げる内容を選択",
+      "sonicboom.server.guide.speak.text.description": "メッセージテンプレートを書きます。{{ event.intel.comment.tts.text }} のようなプレースホルダは音声合成前にイベントデータへ置き換わります。",
+      "sonicboom.server.guide.speak.provider.title": "音声プロバイダを選択",
+      "sonicboom.server.guide.speak.provider.description": "SonicBoomはサーバーに設定されたプロバイダを読み込みます。このメッセージを合成するエンジンを選んでください。",
+      "sonicboom.server.guide.speak.voice.title": "音声を選択",
+      "sonicboom.server.guide.speak.voice.description": "音声はSonicBoomからライブで読み込まれます。空のままにするとサーバーのデフォルトを使います。",
+      "sonicboom.server.guide.speak.language.title": "言語を設定",
+      "sonicboom.server.guide.speak.language.description": "選択したプロバイダに必要な場合は、enやesなどの言語コードを使います。",
+      "sonicboom.server.guide.speak.playNow.title": "キューまたは割り込み",
+      "sonicboom.server.guide.speak.playNow.description": "有効にすると現在の再生を中断してすぐ読み上げます。無効なら通常のキューに追加します。",
+      "sonicboom.server.guide.speak.permissions.title": "ネットワークアクセスを確認",
+      "sonicboom.server.guide.speak.permissions.description": "このアクションはSonicBoomサーバーへのHTTPアクセスを必要とします。ライブ自動化で有効にする前に権限を確認してください。"
+    },
+    "pt": {
+      "sonicboom.server.page.connection.intro": "Aponte o TikTools para um servidor SonicBoom e teste a conexão antes de criar automações.",
+      "sonicboom.server.page.connection.title": "Conexão",
+      "sonicboom.server.page.tts.intro": "Escolha a voz e a saída de áudio do servidor usadas na reprodução do SonicBoom. As saídas de áudio são descobertas no servidor SonicBoom conectado.",
+      "sonicboom.server.page.tts.title": "TTS",
+      "sonicboom.server.set-output-device.description": "Troca o dispositivo de saída de áudio usado pelo servidor SonicBoom para a reprodução.",
+      "sonicboom.server.set-output-device.device.hint": "As saídas carregam ao vivo do servidor. System Default sempre reproduz pelo dispositivo padrão do servidor.",
+      "sonicboom.server.set-output-device.device.label": "Saída de áudio",
+      "sonicboom.server.set-output-device.title": "Definir saída de áudio do SonicBoom",
+      "sonicboom.server.speak.description": "Envia texto ao servidor SonicBoom para síntese de voz.",
+      "sonicboom.server.speak.language.label": "Idioma",
+      "sonicboom.server.speak.playNow.label": "Interromper e reproduzir agora",
+      "sonicboom.server.speak.provider.label": "Provedor de TTS",
+      "sonicboom.server.speak.stripPrefix.hint": "Remove este prefixo (por exemplo um comando de chat como !voice) do início do texto antes de falar. Os placeholders são renderizados primeiro.",
+      "sonicboom.server.speak.stripPrefix.label": "Remover prefixo",
+      "sonicboom.server.speak.text.hint": "Texto falado. Os placeholders do evento são renderizados antes do envio.",
+      "sonicboom.server.speak.text.label": "Texto",
+      "sonicboom.server.speak.title": "Falar com SonicBoom",
+      "sonicboom.server.speak.voice.hint": "As vozes carregam ao vivo do servidor. Vazio mantém o padrão do servidor.",
+      "sonicboom.server.speak.voice.label": "Voz",
+      "sonicboom.server.template.chat-tts.description": "Fala por TTS as mensagens que começam com um prefixo de comando via SonicBoom. Aplique uma vez por preset de voz (!voice1, !voice2…).",
+      "sonicboom.server.template.chat-tts.title": "Comando de chat em voz",
+      "sonicboom.server.template.gift-tts.title": "Alerta de voz por presente",
+      "sonicboom.server.template.gift-tts.description": "Anuncia um presente por TTS do SonicBoom quando ele chega.",
+      "sonicboom.server.guide.speak.title": "Criar uma ação de voz com SonicBoom",
+      "sonicboom.server.guide.speak.description": "Configure o texto, o provedor e a voz usados para ler mensagens do chat em voz alta.",
+      "sonicboom.server.guide.speak.editor.title": "Uma ação de voz reutilizável",
+      "sonicboom.server.guide.speak.editor.description": "Esta ação envia texto ao SonicBoom. Ela pode ser compartilhada por vários eventos, e o guia não a salva por você.",
+      "sonicboom.server.guide.speak.text.title": "Escolha o que será falado",
+      "sonicboom.server.guide.speak.text.description": "Escreva o modelo da mensagem. Placeholders como {{ event.intel.comment.tts.text }} são substituídos pelos dados do evento antes da síntese.",
+      "sonicboom.server.guide.speak.provider.title": "Escolha o provedor de voz",
+      "sonicboom.server.guide.speak.provider.description": "O SonicBoom carrega os provedores configurados no servidor. Escolha o motor que deve sintetizar esta mensagem.",
+      "sonicboom.server.guide.speak.voice.title": "Escolha uma voz",
+      "sonicboom.server.guide.speak.voice.description": "As vozes são carregadas ao vivo do SonicBoom. Deixe vazio para usar a voz padrão do servidor.",
+      "sonicboom.server.guide.speak.language.title": "Defina o idioma",
+      "sonicboom.server.guide.speak.language.description": "Use um código como en ou es quando o provedor selecionado precisar dele.",
+      "sonicboom.server.guide.speak.playNow.title": "Fila ou interrupção",
+      "sonicboom.server.guide.speak.playNow.description": "Ative para interromper a reprodução atual e falar imediatamente. Deixe desativado para entrar na fila normal.",
+      "sonicboom.server.guide.speak.permissions.title": "Revise o acesso de rede",
+      "sonicboom.server.guide.speak.permissions.description": "Esta ação precisa de acesso HTTP ao servidor SonicBoom. Revise a permissão antes de ativá-la em uma automação ao vivo.",
+      "sonicboom.server.skip.title": "Pular áudio atual",
+      "sonicboom.server.skip.description": "Ignore o áudio atual no servidor SonicBoom.",
+      "sonicboom.server.pause.title": "Pausar áudio",
+      "sonicboom.server.pause.description": "Pausa o áudio no servidor SonicBoom.",
+      "sonicboom.server.resume.title": "Retomar áudio",
+      "sonicboom.server.resume.description": "Retome o áudio no servidor SonicBoom.",
+      "sonicboom.server.stop.title": "Parar e limpar a fila de áudio",
+      "sonicboom.server.stop.description": "Pare e limpe a fila de áudio no servidor SonicBoom.",
+      "sonicboom.server.playback-status.title": "Monitorar reprodução de áudio do servidor",
+      "sonicboom.server.playback-status.description": "Leia um snapshot sanitizado da fila de áudio do servidor."
+    },
+    "zh": {
+      "sonicboom.server.page.connection.intro": "将 TikTools 指向 SonicBoom 服务器，然后在构建自动化之前测试连接。",
+      "sonicboom.server.page.connection.title": "连接",
+      "sonicboom.server.page.tts.intro": "选择用于 SonicBoom 播放的语音和服务器端音频输出。音频输出从已连接的 SonicBoom 服务器中发现。",
+      "sonicboom.server.page.tts.title": "TTS",
+      "sonicboom.server.set-output-device.description": "切换 SonicBoom 服务器用于播放的音频输出设备。",
+      "sonicboom.server.set-output-device.device.hint": "输出设备从服务器实时加载。System Default 始终通过服务器的默认设备播放。",
+      "sonicboom.server.set-output-device.device.label": "音频输出",
+      "sonicboom.server.set-output-device.title": "设置 SonicBoom 音频输出",
+      "sonicboom.server.speak.description": "将文本发送到 SonicBoom 服务器进行语音合成。",
+      "sonicboom.server.speak.language.label": "语言",
+      "sonicboom.server.speak.playNow.label": "打断并立即播放",
+      "sonicboom.server.speak.provider.label": "TTS 提供商",
+      "sonicboom.server.speak.stripPrefix.hint": "在朗读前从文本开头移除此前缀（例如 !voice 之类的聊天命令）。占位符会先渲染。",
+      "sonicboom.server.speak.stripPrefix.label": "移除前缀",
+      "sonicboom.server.speak.text.hint": "朗读文本。事件占位符在发送前渲染。",
+      "sonicboom.server.speak.text.label": "文本",
+      "sonicboom.server.speak.title": "用 SonicBoom 朗读",
+      "sonicboom.server.speak.voice.hint": "语音从服务器实时加载。留空则使用服务器默认语音。",
+      "sonicboom.server.speak.voice.label": "语音",
+      "sonicboom.server.template.chat-tts.description": "通过 SonicBoom TTS 朗读以命令前缀开头的聊天消息。每个语音预设应用一次（!voice1、!voice2…）。",
+      "sonicboom.server.template.chat-tts.title": "聊天命令语音播报",
+      "sonicboom.server.template.gift-tts.title": "礼物语音提醒",
+      "sonicboom.server.template.gift-tts.description": "礼物到达时通过 SonicBoom TTS 播报。",
+      "sonicboom.server.guide.speak.title": "创建 SonicBoom 语音操作",
+      "sonicboom.server.guide.speak.description": "配置用于朗读聊天消息的文本、提供程序和声音。",
+      "sonicboom.server.guide.speak.editor.title": "可复用的语音操作",
+      "sonicboom.server.guide.speak.editor.description": "此操作将文本发送给 SonicBoom。它可以被多个事件共享，指南不会替你保存。",
+      "sonicboom.server.guide.speak.text.title": "选择朗读内容",
+      "sonicboom.server.guide.speak.text.description": "编写消息模板。{{ event.intel.comment.tts.text }} 等占位符会在语音合成前替换为事件数据。",
+      "sonicboom.server.guide.speak.provider.title": "选择语音提供程序",
+      "sonicboom.server.guide.speak.provider.description": "SonicBoom 会加载服务器上配置的提供程序。选择要合成此消息的引擎。",
+      "sonicboom.server.guide.speak.voice.title": "选择声音",
+      "sonicboom.server.guide.speak.voice.description": "声音会从 SonicBoom 实时加载。留空则使用服务器默认声音。",
+      "sonicboom.server.guide.speak.language.title": "设置语言",
+      "sonicboom.server.guide.speak.language.description": "当所选提供程序需要时，使用 en 或 es 等语言代码。",
+      "sonicboom.server.guide.speak.playNow.title": "排队或打断",
+      "sonicboom.server.guide.speak.playNow.description": "启用后会打断当前播放并立即朗读。关闭则加入正常队列。",
+      "sonicboom.server.guide.speak.permissions.title": "检查网络访问",
+      "sonicboom.server.guide.speak.permissions.description": "此操作需要 HTTP 访问 SonicBoom 服务器。在直播自动化中启用前请检查权限。"
+    },
+    "en": {
+      "sonicboom.server.speak.title": "Speak with SonicBoom",
+      "sonicboom.server.speak.description": "Send text to the SonicBoom server for speech synthesis.",
+      "sonicboom.server.speak.text.label": "Text",
+      "sonicboom.server.speak.text.hint": "Spoken text. Event placeholders render before sending.",
+      "sonicboom.server.speak.provider.label": "TTS provider",
+      "sonicboom.server.speak.voice.label": "Voice",
+      "sonicboom.server.speak.voice.hint": "Voices load live from the server. Empty keeps the server default.",
+      "sonicboom.server.speak.language.label": "Language",
+      "sonicboom.server.speak.playNow.label": "Interrupt and play now",
+      "sonicboom.server.speak.stripPrefix.label": "Strip prefix",
+      "sonicboom.server.speak.stripPrefix.hint": "Remove this prefix (for example a chat command like !voice) from the start of the text before speaking. Placeholders render first.",
+      "sonicboom.server.set-output-device.title": "Set SonicBoom audio output",
+      "sonicboom.server.set-output-device.description": "Switch the audio output device used by the SonicBoom server for playback.",
+      "sonicboom.server.set-output-device.device.label": "Audio output",
+      "sonicboom.server.set-output-device.device.hint": "Outputs load live from the server. System Default always plays through the server's default device.",
+      "sonicboom.server.skip.title": "Skip current audio",
+      "sonicboom.server.skip.description": "Skip current audio on the SonicBoom server.",
+      "sonicboom.server.pause.title": "Pause audio",
+      "sonicboom.server.pause.description": "Pause audio on the SonicBoom server.",
+      "sonicboom.server.resume.title": "Resume audio",
+      "sonicboom.server.resume.description": "Resume audio on the SonicBoom server.",
+      "sonicboom.server.stop.title": "Stop and clear audio queue",
+      "sonicboom.server.stop.description": "Stop and clear audio queue on the SonicBoom server.",
+      "sonicboom.server.playback-status.title": "Track server audio playback",
+      "sonicboom.server.playback-status.description": "Read a sanitized snapshot of the server audio queue."
+    }
+  }
+}

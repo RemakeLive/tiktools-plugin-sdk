@@ -1,0 +1,11 @@
+[package]
+name = "example-process-plugin"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+
+[dependencies]
+tiktools-plugin-sdk = { path = "../../crates/tiktools-plugin-sdk" }
+
+[dev-dependencies]
+serde_json.workspace = true

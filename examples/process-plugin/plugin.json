@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 2,
+  "id": "example",
+  "name": "Example plugin",
+  "version": "0.1.0",
+  "runtime": "process",
+  "entry": "example-process-plugin",
+  "protocolVersion": 1,
+  "capabilities": [],
+  "permissions": [],
+  "actionTypes": [
+    {
+      "id": "example.hello",
+      "version": 1,
+      "title": { "default": "Say hello" },
+      "description": { "default": "Return a greeting." }
+    }
+  ]
+}

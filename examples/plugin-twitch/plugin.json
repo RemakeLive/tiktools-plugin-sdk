@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 3,
+  "id": "tiktools.twitch",
+  "name": "Twitch Live",
+  "version": "0.2.0",
+  "publisher": "tiktools",
+  "license": "MIT",
+  "description": "Reference Twitch live-platform source using anonymous read-only IRC. Maps Twitch public chat, subscriptions and Bits into canonical live events; the host owns validation, feed, automation, points and analytics.",
+  "icon": "video",
+  "tags": ["live", "twitch", "platform"],
+  "runtime": "process",
+  "trust": "trusted",
+  "entry": "tiktools-twitch-plugin",
+  "protocolVersion": 1,
+  "permissions": ["network.connect"],
+  "capabilities": ["events.publish", "live.ingest"],
+  "eventTypes": [
+    {
+      "type": "platform.live.ingest",
+      "title": { "default": "Live platform ingestion" },
+      "description": { "default": "Host-validated canonical live ingestion batches." }
+    }
+  ],
+  "settings": {
+    "schema": {
+      "type": "object",
+      "properties": {
+        "channel": {
+          "type": "string",
+          "title": { "default": "Twitch channel" },
+          "description": { "default": "Login name of the channel to join, without #." }
+        }
+      }
+    },
+    "uiHints": {
+      "fields": {
+        "channel": {
+          "placeholder": "shroud",
+          "hint": { "default": "Channel login name without # or URL." }
+        }
+      }
+    }
+  },
+  "actionTypes": [
+    {
+      "id": "tiktools.twitch.connect",
+      "version": 1,
+      "title": { "default": "Connect Twitch" },
+      "description": { "default": "Connect anonymously to public Twitch chat in read-only mode using the configured channel." },
+      "fields": [
+        { "key": "channel", "type": "string", "title": { "default": "Channel" } }
+      ],
+      "requiredCapabilities": ["live.ingest"]
+    },
+    {
+      "id": "tiktools.twitch.disconnect",
+      "version": 1,
+      "title": { "default": "Disconnect Twitch" },
+      "description": { "default": "Stop the Twitch connection." }
+    },
+    {
+      "id": "tiktools.twitch.status",
+      "version": 1,
+      "title": { "default": "Twitch status" },
+      "description": { "default": "Show the current plugin connection state." }
+    }
+  ],
+  "cliCommands": [
+    {
+      "id": "connect",
+      "actionType": "tiktools.twitch.connect",
+      "description": "Connect anonymously to Twitch chat in read-only mode"
+    },
+    {
+      "id": "disconnect",
+      "actionType": "tiktools.twitch.disconnect",
+      "description": "Disconnect from Twitch chat"
+    },
+    {
+      "id": "status",
+      "actionType": "tiktools.twitch.status",
+      "description": "Show Twitch plugin status"
+    }
+  ],
+  "ui": {
+    "apiVersion": 1,
+    "mode": "webview",
+    "entry": "ui/index.html",
+    "pages": [
+      {
+        "id": "main",
+        "title": { "default": "Twitch Live", "es": "Twitch Live" },
+        "icon": "video"
+      }
+    ]
+  }
+}
