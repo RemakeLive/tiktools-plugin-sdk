@@ -1,0 +1,49 @@
+<script setup lang="ts">
+import { onMounted, ref } from 'vue';
+import { createBrokerClient } from '@tiktools/plugin-ui';
+import { enabledFrom, serverUrlFrom } from './helpers/settings';
+
+const broker = createBrokerClient();
+const serverUrl = ref('');
+const enabled = ref(true);
+const status = ref('Loading settings…');
+
+onMounted(async () => {
+  try {
+    const settings = await broker.getSettings();
+    serverUrl.value = serverUrlFrom(settings);
+    enabled.value = enabledFrom(settings);
+    status.value = '';
+  } catch {
+    status.value = 'Settings unavailable — running with defaults.';
+  }
+});
+
+async function save() {
+  try {
+    await broker.setSettings({ serverUrl: serverUrl.value, enabled: enabled.value });
+    status.value = 'Settings saved.';
+  } catch {
+    status.value = 'Could not save settings.';
+  }
+}
+</script>
+
+<template>
+  <main class="ui-plugin-page">
+    <h1>{{name}}</h1>
+    <p>Edit <code>ui/App.vue</code>; the installer compiles this component when the plugin is installed.</p>
+    <form class="ui-plugin-card" @submit.prevent="save">
+      <label>
+        Server URL
+        <input v-model="serverUrl" placeholder="https://example.test" />
+      </label>
+      <label>
+        <input v-model="enabled" type="checkbox" />
+        Enabled
+      </label>
+      <button type="submit">Save settings</button>
+      <p v-if="status" role="status">{{ status }}</p>
+    </form>
+  </main>
+</template>

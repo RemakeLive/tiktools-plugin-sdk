@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!--
+      Strict CSP mirroring the desktop asset-server header
+      (plugin_webview/assets.rs). Framed plugin documents carry an opaque
+      origin, so every resource directive needs the tiktools-plugin: scheme
+      source (and the Windows rewrite host) — 'self' alone never matches
+      there. connect-src stays 'none': all host communication flows through
+      the broker, never fetch/XHR.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; script-src 'self' tiktools-plugin: http://tiktools-plugin.app; style-src 'self' tiktools-plugin: http://tiktools-plugin.app 'unsafe-inline'; img-src 'self' tiktools-plugin: http://tiktools-plugin.app data:; font-src 'self' tiktools-plugin: http://tiktools-plugin.app data:; media-src 'self' tiktools-plugin: http://tiktools-plugin.app blob: http://localhost:* http://127.0.0.1:*; connect-src 'none'"
+    />
+    <!--
+      Host-provided resources resolve through the asset protocol: the
+      broker client and this plugin's install-time-compiled artifacts —
+      the utility stylesheet (style.css), every .vue component under sfc/,
+      and their aggregated component styles (sfc.css). Compiled components
+      import the vendored Vue runtime through an absolute host URL the installer rewrites in, so no import map is
+      needed (inline import maps are blocked by this CSP anyway). Nothing
+      here needs a build step: write .vue files plus relative .js/.ts helpers
+      under ui/, pack, install. Reachable helpers compile into the same sfc/
+      mirror and their imports are rewritten; bare package and asset imports
+      are intentionally outside the no-build contract.
+    -->
+    <link rel="stylesheet" href="./__tiktools/style.css" />
+    <link rel="stylesheet" href="./__tiktools/sfc.css" />
+    <style>
+      :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
+      body { margin: 0; background: #101018; color: #f5f5f7; }
+      [hidden] { display: none !important; }
+    </style>
+    <title>{{name}}</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>
