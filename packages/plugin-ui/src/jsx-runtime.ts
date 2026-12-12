@@ -4,21 +4,25 @@ import type { Component } from 'vue';
 
 export { Fragment };
 
+function createVNode(type: string | Component | typeof Fragment, props: Record<string, unknown>, children: unknown) {
+  const normalized = type === Fragment
+    ? (Array.isArray(children) ? children : children == null ? [] : [children])
+    : children;
+  return Reflect.apply(h, null, [type, props, normalized]);
+}
+
 export function jsx(
-  type: string | Component,
+  type: string | Component | typeof Fragment,
   props: Record<string, unknown>,
   key?: unknown,
 ) {
-  const children: unknown = props.children;
-  delete props.children;
-  if (key !== undefined) {
-    props.key = key;
-  }
-  return Reflect.apply(h, null, [type, props, children]);
+  const { children, ...normalized } = props;
+  if (key !== undefined) normalized.key = key;
+  return createVNode(type, normalized, children);
 }
 
 export function jsxs(
-  type: string | Component,
+  type: string | Component | typeof Fragment,
   props: Record<string, unknown>,
   key?: unknown,
 ) {
@@ -26,7 +30,7 @@ export function jsxs(
 }
 
 export function jsxDEV(
-  type: string | Component,
+  type: string | Component | typeof Fragment,
   props: Record<string, unknown>,
   key?: unknown,
 ) {
@@ -36,17 +40,16 @@ export function jsxDEV(
 /** React-compatible root export used by the automatic runtime when a key
  * follows a spread prop. Vue accepts `key` through the props object. */
 export function createElement(
-  type: string | Component,
+  type: string | Component | typeof Fragment,
   props: Record<string, unknown> | null = null,
   ...children: unknown[]
 ) {
-  const normalized: Record<string, unknown> = { ...props };
-  let child = normalized.children;
+  const { children: propChild, ...normalized } = props ?? {};
+  let child = propChild;
   if (children.length === 1) {
     child = children[0];
   } else if (children.length > 1) {
     child = children;
   }
-  delete normalized.children;
-  return Reflect.apply(h, null, [type, normalized, child]);
+  return createVNode(type, normalized, child);
 }

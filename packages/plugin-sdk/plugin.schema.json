@@ -55,7 +55,6 @@
     "pages": { "type": "array", "items": { "type": "object" } },
     "ui": {
       "type": "object",
-      "required": ["apiVersion", "mode"],
       "properties": {
         "apiVersion": { "const": 1 },
         "mode": { "enum": ["declarative", "webview"] },
@@ -129,6 +128,6 @@
       "maxItems": 4,
       "items": { "enum": ["audio", "chat", "games", "overlays", "moderation", "integrations", "utilities", "ai"] }
     },
-    "changelog": { "type": "string", "pattern": "\\.md$" }
+    "changelog": { "type": "string", "pattern": "\\.[mM][dD]$" }
   }
 }

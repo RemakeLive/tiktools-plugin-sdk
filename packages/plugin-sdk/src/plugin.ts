@@ -67,6 +67,7 @@ export interface PluginCallResult {
   logs?: string[];
   intents?: HostIntent[];
   events?: PluginEvent[];
+  result?: JsonValue;
 }
 
 export interface TextView {
@@ -76,11 +77,34 @@ export interface TextView {
   source: string;
   speak?: boolean;
   reason?: string;
+  pronunciation?: TextPronunciation;
+}
+
+/** Pronunciation evidence, separate from the confidence in text selection. */
+export interface TextPronunciation {
+  ipa?: string;
+  language?: string;
+  dialect?: string;
+  confidence?: number;
+}
+
+/** A proposal only. The host validates and applies decision effects. */
+export interface EventDecision {
+  schemaVersion: 1;
+  status: 'final' | 'provisional' | 'unknown' | 'degraded' | 'not-evaluated';
+  action: 'allow' | 'review' | 'redact' | 'suppress' | 'drop';
+  targets?: Array<'feed' | 'automation' | 'tts' | 'points'>;
+  confidence?: number;
+  reasons?: string[];
+  evidenceRefs?: string[];
+  policy?: { id: string; revision?: number };
+  decider: { kind: string; id: string };
 }
 
 export interface EventEnrichmentResult {
   annotations?: Record<string, JsonValue>;
   views?: Record<string, TextView>;
+  decision?: EventDecision;
   logs?: string[];
 }
 

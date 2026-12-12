@@ -242,3 +242,97 @@ test('createBrokerClient builds a broker for the current window', () => {
   expect(broker.transport()).toBe('native');
   broker.dispose();
 });
+
+test('native disposal releases every subscription but does not disturb another client', () => {
+  const active = new Set<(event: string, data: unknown) => void>();
+  const native = { ...nativeTikTools(), events: {
+    subscribe(_topics: string[], listener: (event: string, data: unknown) => void) {
+      active.add(listener);
+      return () => { active.delete(listener); };
+    },
+  } };
+  installWindow({ parent: undefined, tiktools: native, addEventListener: () => undefined, removeEventListener: () => undefined });
+  const first = createBrokerClient();
+  const second = createBrokerClient();
+  const notifications: unknown[] = [];
+  const cleanup = first.subscribe('plugin.status', () => notifications.push('first'));
+  second.subscribe('plugin.status', (data) => notifications.push(data));
+  first.dispose();
+  cleanup();
+  first.dispose();
+  expect(active.size).toBe(1);
+  for (const listener of active) listener('plugin.status', 'second');
+  expect(notifications).toEqual(['second']);
+  second.dispose();
+  expect(active.size).toBe(0);
+});
+
+function iframeFixture() {
+  const requests: Array<Record<string, unknown>> = [];
+  const parent = { postMessage: (message: Record<string, unknown>) => requests.push(message) };
+  const listeners = new Set<BrokerMessageListener>();
+  installWindow({
+    parent,
+    addEventListener: (_name, listener) => { listeners.add(listener); },
+    removeEventListener: (_name, listener) => { listeners.delete(listener); },
+  });
+  const dispatch = (data: Record<string, unknown>) => {
+    for (const listener of listeners) listener({ data: { apiVersion: 1, ...data }, origin: 'null', source: parent });
+  };
+  return {
+    requests,
+    respond(method: string, result: unknown) {
+      const id = requests.find((request) => request.method === method)?.id;
+      if (typeof id !== 'string') throw new Error(`No request for ${method}`);
+      dispatch({ id, result, ok: true });
+    },
+    event: (event: string, data: unknown) => dispatch({ event, data }),
+  };
+}
+
+test('each iframe request resolves with its own response across instances', async () => {
+  const host = iframeFixture();
+  const first = createBrokerClient();
+  const second = createBrokerClient();
+  const settings = first.getSettings();
+  const theme = second.getTheme();
+  expect(new Set(host.requests.map((request) => request.id)).size).toBe(2);
+  host.respond('host.theme', 'light');
+  host.respond('settings.get', { voice: 'F2' });
+  expect(await theme).toBe('light');
+  expect(await settings).toEqual({ voice: 'F2' });
+  first.dispose();
+  second.dispose();
+});
+
+test('iframe disposal unsubscribes once when the last client leaves a shared topic', () => {
+  const host = iframeFixture();
+  const first = createBrokerClient();
+  const second = createBrokerClient();
+  const values: unknown[] = [];
+  const cleanup = first.subscribe('plugin.status', () => values.push('first'));
+  second.subscribe('plugin.status', (value) => values.push(value));
+  first.dispose();
+  cleanup();
+  expect(host.requests.map((request) => request.method)).toEqual(['events.subscribe']);
+  host.event('plugin.status', 'second');
+  expect(values).toEqual(['second']);
+  second.dispose();
+  second.dispose();
+  expect(host.requests.map((request) => request.method)).toEqual(['events.subscribe', 'events.unsubscribe']);
+});
+
+test('host locale and theme watchers do not publish an older initial snapshot', async () => {
+  const host = iframeFixture();
+  const broker = createBrokerClient();
+  const values: string[] = [];
+  broker.watchTheme((theme) => values.push(theme));
+  broker.watchLocale((locale) => values.push(locale));
+  host.event('host.theme', 'light');
+  host.event('host.locale', 'es');
+  host.respond('host.theme', 'dark');
+  host.respond('host.locale', 'en');
+  await new Promise<void>((resolve) => queueMicrotask(resolve));
+  expect(values).toEqual(['light', 'es']);
+  broker.dispose();
+});

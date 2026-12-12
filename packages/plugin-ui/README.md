@@ -38,7 +38,7 @@ const stop = broker.subscribe('plugin.settings-changed', () => location.reload()
 | `subscribe(event, listener)` | `events.subscribe` / `events.unsubscribe` |
 | `pickMedia(options?)` | `media.pick`, the host-native file/directory picker; resolves with the user-selected reference or `null` when cancelled |
 | `getLocale()` / `getTheme()` | `host.locale` / `host.theme` |
-| `watchLocale(listener)` / `watchTheme(listener)` | one-shot `host.locale`/`host.theme` plus a subscription to the same-named change topic; the listener fires with the current value first and again on every host change until the returned unsubscribe runs |
+| `watchLocale(listener)` / `watchTheme(listener)` | one-shot `host.locale`/`host.theme` plus a subscription to the same-named change topic; the listener receives the current value unless a newer change arrives first, then receives changes until unsubscribe or disposal |
 
 The `host.locale` and `host.theme` event topics are host-emitted: they never
 travel the control channel. The desktop shim synthesizes them from the

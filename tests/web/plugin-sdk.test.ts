@@ -12,6 +12,7 @@ import {
   MAX_POLL_EVENTS,
   pollResult,
   type PluginCall,
+  type EventEnrichmentResult,
 } from '../../packages/plugin-sdk/src/plugin.ts';
 
 test('action helpers build the host wire format', () => {
@@ -97,4 +98,33 @@ test('the manifest schema covers every key the host parser reads', () => {
   const schema: ManifestSchema = JSON.parse(readFileSync(schemaPath, 'utf8'));
   for (const key of PARSER_KEYS) expect(Object.keys(schema.properties)).toContain(key);
   expect(schema.required).toEqual(['schemaVersion', 'id', 'name', 'version', 'runtime']);
+});
+
+test('action and enrichment results preserve structured host wire fields', () => {
+  expect(actionResult('done', { result: { ok: true } })).toEqual({
+    summary: 'done',
+    result: { ok: true },
+  });
+  const enrichment = {
+    views: { voice: { text: 'Hola', source: 'test', confidence: 0.85, pronunciation: { ipa: 'ola', confidence: 0.75 } } },
+    decision: { schemaVersion: 1, status: 'provisional', action: 'review', targets: ['feed'], decider: { kind: 'processor', id: 'test' } },
+  } satisfies EventEnrichmentResult;
+  expect(enrichment.views.voice.pronunciation.confidence).not.toBe(enrichment.views.voice.confidence);
+  expect(enrichment.decision.targets).toEqual(['feed']);
+});
+
+test('the manifest schema accepts host UI defaults and changelog extension variants', () => {
+  const schemaPath = join(import.meta.dir, '..', '..', 'packages', 'plugin-sdk', 'plugin.schema.json');
+  const schema: {
+    properties: {
+      ui: { required?: string[]; properties: { apiVersion: { const: number }; mode: { enum: string[] } } };
+      changelog: { pattern: string };
+    };
+  } = JSON.parse(readFileSync(schemaPath, 'utf8'));
+  expect(schema.properties.ui.required ?? []).toEqual([]);
+  expect(schema.properties.ui.properties.apiVersion.const).toBe(1);
+  expect(schema.properties.ui.properties.mode.enum).toEqual(['declarative', 'webview']);
+  const suffix = new RegExp(schema.properties.changelog.pattern);
+  expect(['CHANGELOG.md', 'CHANGELOG.MD', 'changes.Md'].every((name) => suffix.test(name))).toBe(true);
+  expect(suffix.test('CHANGELOG.md.bak')).toBe(false);
 });
