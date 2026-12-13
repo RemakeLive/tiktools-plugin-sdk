@@ -94,6 +94,7 @@ test('embedded frame without native injection uses postMessage', async () => {
   const parent = { postMessage: (message: Record<string, unknown>) => posted.push(message) };
   const fake: FakeWindow = {
     parent,
+    location: { href: 'http://127.0.0.1:39083/plugin.html' },
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
   };
@@ -110,7 +111,7 @@ test('embedded frame without native injection uses postMessage', async () => {
   const id = posted[0]?.id;
   if (typeof id !== 'string') throw new Error('broker request has no string id');
   expect(listeners).toHaveLength(1);
-  listeners[0]?.({ data: { apiVersion: 1, id, ok: true, result: { voice: 'F2' } }, origin: 'null', source: parent });
+  listeners[0]?.({ data: { apiVersion: 1, id, ok: true, result: { voice: 'F2' } }, origin: 'http://127.0.0.1:39083', source: parent });
   expect(await pending).toEqual({ voice: 'F2' });
   broker.dispose();
 });
@@ -121,6 +122,7 @@ test('iframe broker ignores messages from another origin or source', async () =>
   const parent = { postMessage: (message: Record<string, unknown>) => posted.push(message) };
   const fake: FakeWindow = {
     parent,
+    location: { href: 'http://127.0.0.1:39083/plugin.html' },
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
   };
@@ -132,20 +134,20 @@ test('iframe broker ignores messages from another origin or source', async () =>
   const id = posted[0]?.id;
   if (typeof id !== 'string') throw new Error('broker request has no string id');
   listeners[0]?.({ data: { apiVersion: 1, id, ok: true, result: {} }, origin: 'https://evil.example', source: parent });
-  listeners[0]?.({ data: { apiVersion: 1, id, ok: true, result: {} }, origin: 'null', source: {} });
+  listeners[0]?.({ data: { apiVersion: 1, id, ok: true, result: {} }, origin: 'http://127.0.0.1:39083', source: {} });
   const timeout = new Promise((resolve) => setTimeout(() => resolve('still-pending'), 20));
   expect(await Promise.race([pending, timeout])).toBe('still-pending');
-  listeners[0]?.({ data: { apiVersion: 1, id, ok: true, result: { voice: 'F3' } }, origin: 'null', source: parent });
+  listeners[0]?.({ data: { apiVersion: 1, id, ok: true, result: { voice: 'F3' } }, origin: 'http://127.0.0.1:39083', source: parent });
   expect(await pending).toEqual({ voice: 'F3' });
   broker.dispose();
 });
 
-test('iframe broker accepts a loopback desktop dev host response', async () => {
+test('iframe broker accepts only the local-web frame origin and port', async () => {
   const posted: Array<Record<string, unknown>> = [];
   const parent = { postMessage: (message: Record<string, unknown>) => posted.push(message) };
   const fake: FakeWindow = {
     parent,
-    location: { href: 'tiktools-plugin://app/tts/index.html' },
+    location: { href: 'http://127.0.0.1:39083/plugin.html' },
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
   };
@@ -157,6 +159,11 @@ test('iframe broker accepts a loopback desktop dev host response', async () => {
   const id = posted[0]?.id;
   if (typeof id !== 'string') throw new Error('broker request has no string id');
   listeners[0]?.({
+    data: { apiVersion: 1, id, ok: true, result: { voice: 'wrong port' } },
+    origin: 'http://127.0.0.1:39084',
+    source: parent,
+  });
+  listeners[0]?.({
     data: { apiVersion: 1, id, ok: true, result: { voice: 'M1' } },
     origin: 'http://127.0.0.1:39083',
     source: parent,
@@ -166,11 +173,16 @@ test('iframe broker accepts a loopback desktop dev host response', async () => {
 });
 
 test('iframe broker accepts packaged shell host responses', async () => {
-  for (const origin of ['tiktools://app', 'http://tiktools.app', 'http://tiktools.localhost']) {
+  for (const [href, origin] of [
+    ['tiktools-plugin://app/tts/index.html', 'tiktools://app'],
+    ['http://tiktools-plugin.app/tts/index.html', 'http://tiktools.app'],
+    ['http://tiktools-plugin.app/tts/index.html', 'http://tiktools.localhost'],
+  ] as const) {
     const posted: Array<Record<string, unknown>> = [];
     const parent = { postMessage: (message: Record<string, unknown>) => posted.push(message) };
     const fake: FakeWindow = {
       parent,
+      location: { href },
       addEventListener: () => undefined,
       removeEventListener: () => undefined,
     };
@@ -181,6 +193,11 @@ test('iframe broker accepts packaged shell host responses', async () => {
     const pending = broker.getSettings();
     const id = posted[0]?.id;
     if (typeof id !== 'string') throw new Error('broker request has no string id');
+    listeners[0]?.({
+      data: { apiVersion: 1, id, ok: true, result: { voice: 'not packaged' } },
+      origin: 'http://127.0.0.1:39083',
+      source: parent,
+    });
     listeners[0]?.({
       data: { apiVersion: 1, id, ok: true, result: { voice: origin } },
       origin,
@@ -275,11 +292,12 @@ function iframeFixture() {
   const replied = new Set<string>();
   installWindow({
     parent,
+    location: { href: 'http://127.0.0.1:39083/plugin.html' },
     addEventListener: (_name, listener) => { listeners.add(listener); },
     removeEventListener: (_name, listener) => { listeners.delete(listener); },
   });
   const dispatch = (data: Record<string, unknown>) => {
-    for (const listener of listeners) listener({ data: { apiVersion: 1, ...data }, origin: 'null', source: parent });
+    for (const listener of listeners) listener({ data: { apiVersion: 1, ...data }, origin: 'http://127.0.0.1:39083', source: parent });
   };
   return {
     requests,

@@ -144,18 +144,7 @@ const PACKAGED_HOST_ORIGINS = new Set([
   'http://tiktools.localhost',
 ]);
 
-function isLoopbackHostOrigin(origin: string): boolean {
-  try {
-    const url = new URL(origin);
-    return url.protocol === 'http:' && (url.hostname === '127.0.0.1' || url.hostname === 'localhost');
-  } catch {
-    return false;
-  }
-}
-
-function isFirstPartyHostOrigin(origin: string): boolean {
-  return PACKAGED_HOST_ORIGINS.has(origin) || isLoopbackHostOrigin(origin);
-}
+const LOOPBACK_FRAME_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
 // The host tracks topics per iframe. A versioned slot is shared by the
 // legacy standalone broker and the package module loaded in the same frame.
@@ -182,12 +171,21 @@ function nextRequestId(): string {
 }
 
 function isHostMessage(frame: Window, event: MessageEvent): boolean {
-  // Packaged plugin frames have an opaque origin, so also accept the
-  // first-party shell origins that may legitimately host the frame.
   if (event.source !== frame.parent) return false;
-  const frameUrl = frame.location?.href;
-  const frameOrigin = frameUrl ? new URL(frameUrl).origin : 'null';
-  return event.origin === frameOrigin || isFirstPartyHostOrigin(event.origin);
+  const url = frame.location?.href;
+  if (!url) return false;
+  const frameUrl = new URL(url);
+  if ((frameUrl.protocol === 'http:' || frameUrl.protocol === 'https:')
+    && LOOPBACK_FRAME_HOSTS.has(frameUrl.hostname)) {
+    // Local-web serves both the shell and the iframe document from the same
+    // listener. The document URL retains that origin despite sandboxing.
+    return event.origin === frameUrl.origin;
+  }
+  // The embedded desktop shell serves plugin assets on a separate scheme
+  // (or WebView2's reserved rewrite). Only known packaged parents apply.
+  const packaged = frameUrl.protocol === 'tiktools-plugin:' && frameUrl.host === 'app'
+    || frameUrl.origin === 'http://tiktools-plugin.app';
+  return packaged && PACKAGED_HOST_ORIGINS.has(event.origin);
 }
 
 type FrameTopicMethod = 'events.subscribe' | 'events.unsubscribe';
