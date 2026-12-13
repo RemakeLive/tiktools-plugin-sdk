@@ -723,6 +723,7 @@ function captureDeadlines(delays: number[]) {
     expire(delay: number) {
       const head = callbacks.get(delay)?.shift();
       if (!head) throw new Error(`No captured deadline for ${delay}`);
+      clearTimeout(head.timer);
       head.expire();
     },
     restore() {
