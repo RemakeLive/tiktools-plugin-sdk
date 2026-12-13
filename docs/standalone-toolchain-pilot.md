@@ -24,7 +24,19 @@ Run the commands below from `pilot-workspace/pilot-verification`.
 
 ```bash
 set -eu
-case "$(python -c 'import sys; print(sys.platform)')" in
+python_cmd=
+for candidate in python3 python; do
+  if command -v "$candidate" >/dev/null 2>&1 &&
+     "$candidate" -c 'import sys; sys.exit(sys.version_info < (3, 9))'; then
+    python_cmd=$candidate
+    break
+  fi
+done
+if [ -z "$python_cmd" ]; then
+  echo 'Python 3.9 or newer is required.' >&2
+  exit 1
+fi
+case "$("$python_cmd" -c 'import sys; print(sys.platform)')" in
   linux)
     target=linux-x64-gnu
     suffix=
@@ -41,9 +53,9 @@ case "$(python -c 'import sys; print(sys.platform)')" in
 esac
 workspace=$(mktemp -d "${TMPDIR:-/tmp}/tt-pilot.XXXXXX")
 output="$workspace/output" # package.py creates this child directory
-python verification/standalone-toolchain/package.py --toolchain ../pilot-toolchain --catalog ../pilot-catalog --output "$output"
+"$python_cmd" verification/standalone-toolchain/package.py --toolchain ../pilot-toolchain --catalog ../pilot-catalog --output "$output"
 (cd ../pilot-host && node scripts/cargo-with-linker.mjs +1.100.1 build --locked -p tiktools-cli)
-python verification/standalone-toolchain/smoke.py "../pilot-host/target/debug/tiktools$suffix" "$output/tiktools.remote-control-1.0.0-$target.plugin" "$output/runtime-evidence.json"
+"$python_cmd" verification/standalone-toolchain/smoke.py "../pilot-host/target/debug/tiktools$suffix" "$output/tiktools.remote-control-1.0.0-$target.plugin" "$output/runtime-evidence.json"
 ```
 
 Run this as one Bash script. Do not run the smoke command if packaging or staging fails; a partially produced archive is not valid pilot evidence.
