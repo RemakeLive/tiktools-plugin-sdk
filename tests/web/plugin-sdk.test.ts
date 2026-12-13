@@ -67,6 +67,7 @@ const PARSER_KEYS = [
   'abiVersion',
   'targets',
   'actionTypes',
+  'cliCommands',
   'eventTypes',
   'eventSubscriptions',
   'processorTypes',
@@ -214,4 +215,41 @@ test('native library metadata follows the selected provider, defaulting to npm',
   ]) {
     expect(check({ ...manifest, nativeLibs: [entry] }), JSON.stringify(entry)).toBe(false);
   }
+});
+
+test('CLI command descriptors support optional aliases and validate host field bounds', () => {
+  const schema = JSON.parse(readFileSync(join(import.meta.dir, '../../packages/plugin-sdk/plugin.schema.json'), 'utf8'));
+  const check = new Ajv2020({ strictRequired: false }).compile(schema);
+  const manifest = {
+    schemaVersion: 3, id: 'acme.demo', name: 'Demo', version: '1.0.0', runtime: 'declarative',
+    actionTypes: [{ id: 'demo.ping' }],
+  };
+  const command = { id: 'ping_1', actionType: 'demo.ping', description: 'Ping the service' };
+  const accept = (cliCommands: unknown) => check({ ...manifest, cliCommands });
+  expect(accept([command])).toBe(true);
+  expect(accept([{ ...command, alias: 'ping-demo' }])).toBe(true);
+  expect(accept([])).toBe(true);
+  for (const invalid of [
+    'ping', { id: 'ping' }, { ...command, description: undefined }, { ...command, actionType: '' },
+    { ...command, id: 'Ping' }, { ...command, id: 'ping\n' }, { ...command, id: 'a'.repeat(65) },
+    { ...command, alias: 'bad_alias' }, { ...command, alias: '' }, { ...command, alias: 'a'.repeat(65) },
+    { ...command, actionType: 'a'.repeat(129) }, { ...command, description: 'a'.repeat(257) },
+  ]) expect(accept([invalid]), JSON.stringify(invalid)).toBe(false);
+  expect(accept(Array.from({ length: 129 }, () => command))).toBe(false);
+});
+
+test('the native library schema accepts exact versions but never ranges or tags', () => {
+  const schema = JSON.parse(readFileSync(join(import.meta.dir, '../../packages/plugin-sdk/plugin.schema.json'), 'utf8'));
+  const check = new Ajv2020({ strictRequired: false }).compile(schema);
+  const manifest = {
+    schemaVersion: 3, id: 'acme.demo', name: 'Demo', version: '1.0.0', runtime: 'napi-vm',
+    entry: 'dist/plugin.js',
+  };
+  const accept = (version: string) => check({ ...manifest, nativeLibs: [{ package: 'fixture-pkg', version }] });
+  for (const version of [
+    '1.2.3', '1.2.3-alpha.1', '1.2.3+fixture.2', '1.2.3-rc.1+build.2', '01.2.3', '1.2.3+' + 'x'.repeat(58),
+  ]) expect(accept(version), version).toBe(true);
+  for (const version of [
+    '', '^1.2.3', '~1.0', '1.2.*', '1.2', 'v1.2.3', 'next', '1.2.3\n', '1.2.3 test', '1.2.3+' + 'x'.repeat(59),
+  ]) expect(accept(version), version).toBe(false);
 });

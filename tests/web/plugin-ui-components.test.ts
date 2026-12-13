@@ -409,3 +409,97 @@ test('short trim ranges advertise both thumbs inside their limits and only expan
     trim.app.unmount();
   }
 });
+
+test('JSX omits scalar boolean children without dropping zero, sibling text, or slots', () => {
+  const root = fixture();
+  const Slot = { setup: (_: unknown, { slots }: { slots: Record<string, () => unknown> }) => () => h('i', slots.default?.() as string) };
+  const app = createApp({
+    render: () => h('main', [
+      jsx('div', { id: 'automatic', children: false }),
+      createElement('div', { id: 'classic' }, true),
+      jsx('div', { id: 'fragment', children: jsx(Fragment, { children: false }) }),
+      jsx('div', { id: 'siblings', children: [true, 'ready', false, 0] }),
+      jsx(Slot, { children: { default: () => 'from slot' } }),
+    ]),
+  });
+  try {
+    app.mount(root);
+    expect(query(root, '#automatic').textContent).toBe('');
+    expect(query(root, '#classic').textContent).toBe('');
+    expect(query(root, '#fragment').textContent).toBe('');
+    expect(query(root, '#siblings').textContent).toBe('ready0');
+    expect(query(root, 'i').textContent).toBe('from slot');
+  } finally {
+    app.unmount();
+  }
+});
+
+test('range fields disclose unrepresentable stored values and only save valid corrections', async () => {
+  const root = fixture();
+  const saved: unknown[] = [];
+  const view = renderPluginUi(root, { nodes: [
+    { type: 'range', key: 'gain', bind: 'settings.gain', min: 0, max: 1, step: 0.25 },
+    { type: 'input', key: 'peer', bind: 'settings.gain', inputType: 'number' },
+    { type: 'button', key: 'save', action: { type: 'save-settings' } },
+  ] }, { settings: { gain: 2 }, saveSettings: (values) => { saved.push(values); } });
+  try {
+    const slider = query<HTMLInputElement>(root, '#gain');
+    const peer = query<HTMLInputElement>(root, '#peer');
+    const save = query<HTMLButtonElement>(root, '#save');
+    expect(slider.valueAsNumber).toBe(1);
+    expect(slider.getAttribute('aria-invalid')).toBe('true');
+    expect(query<HTMLElement>(root, `#${slider.getAttribute('aria-describedby')}`).hidden).toBe(false);
+    save.click();
+    expect(saved).toEqual([]);
+    expect(view.state.gain).toBe(2);
+    expect(query(root, '[role=alert]').textContent).toContain('slider');
+
+    slider.value = '0.5';
+    slider.dispatchEvent(new Event('input'));
+    expect(slider.hasAttribute('aria-invalid')).toBe(false);
+    expect(peer.value).toBe('0.5');
+    save.click();
+    await Promise.resolve();
+    expect(saved).toEqual([{ gain: 0.5 }]);
+    expect(root.querySelector('[role=alert]')).toBeNull();
+
+    view.updateSettings({ gain: 0.3 });
+    expect(slider.getAttribute('aria-invalid')).toBe('true');
+    save.click();
+    expect(saved).toHaveLength(1);
+    view.updateSettings({ gain: 0.75 });
+    expect(slider.valueAsNumber).toBe(0.75);
+    expect(slider.hasAttribute('aria-invalid')).toBe(false);
+    save.click();
+    expect(saved).toEqual([{ gain: 0.5 }, { gain: 0.75 }]);
+  } finally {
+    view.destroy();
+  }
+});
+
+test('clearing a number saves null while a typed zero stays numeric across peers', async () => {
+  const root = fixture();
+  const saved: unknown[] = [];
+  const view = renderPluginUi(root, { nodes: [
+    { type: 'input', key: 'number', bind: 'settings.count', inputType: 'number' },
+    { type: 'input', key: 'peer', bind: 'settings.count', inputType: 'number' },
+    { type: 'button', key: 'save', action: { type: 'save-settings' } },
+  ] }, { settings: { count: 4 }, saveSettings: (values) => { saved.push(values); } });
+  try {
+    const input = query<HTMLInputElement>(root, '#number');
+    const peer = query<HTMLInputElement>(root, '#peer');
+    const save = query<HTMLButtonElement>(root, '#save');
+    input.value = '';
+    input.dispatchEvent(new Event('input'));
+    expect(peer.value).toBe('');
+    save.click();
+    await Promise.resolve();
+    input.value = '0';
+    input.dispatchEvent(new Event('input'));
+    expect(peer.value).toBe('0');
+    save.click();
+    expect(saved).toEqual([{ count: null }, { count: 0 }]);
+  } finally {
+    view.destroy();
+  }
+});

@@ -113,7 +113,10 @@ the failure beside the button; a successful retry removes it. The handle exposes
 also the contract tour `prepare` hooks should use. A select without a stored
 option stays unset. A control whose settings path cannot be edited is disabled
 and explains why; apps may localize that description with
-`unavailableSettingLabel` in the kit context.
+`unavailableSettingLabel` in the kit context. A saved range value the browser
+cannot represent is shown as invalid and blocks saving until the range is
+corrected; provide `invalidRangeSettingLabel` to localize that message. A
+cleared number is saved as `null`, not zero.
 
 `@tiktools/plugin-ui/guides` completes the replacement for iframe-owned plugin
 guides: `registerPluginGuide` announces catalog metadata through the broker,
