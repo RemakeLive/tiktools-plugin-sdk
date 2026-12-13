@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn, test } from 'bun:test';
+import { afterEach, expect, mock, spyOn, test } from 'bun:test';
 
 import { createBrokerClient, PluginBroker } from '../../packages/plugin-ui/src/broker.ts';
 import { registerPluginGuide } from '../../packages/plugin-ui/src/guides.ts';
@@ -170,6 +170,78 @@ test('iframe broker accepts only the local-web frame origin and port', async () 
   });
   expect(await pending).toEqual({ voice: 'M1' });
   broker.dispose();
+});
+
+test('native debug requires the app-served origin for RPC and topic acknowledgments', async () => {
+  for (const root of ['tiktools-plugin://app', 'http://tiktools-plugin.app']) {
+    const origin = 'http://127.0.0.1:41327';
+    const descriptor = `${root}/native_probe/__tiktools/native-dev-origin.js`;
+    mock.module(descriptor, () => ({ default: origin }));
+    const posted: Array<Record<string, unknown>> = [];
+    const parent = { postMessage: (message: Record<string, unknown>) => posted.push(message) };
+    const listeners = new Set<BrokerMessageListener>();
+    const frame: FakeWindow = {
+      parent,
+      location: { href: `${root}/native_probe/index.html?parent=http://localhost:9` },
+      addEventListener: (_, listener) => { listeners.add(listener); },
+      removeEventListener: (_, listener) => { listeners.delete(listener); },
+    };
+    installWindow(frame);
+    function reply(data: unknown, from = origin, source: unknown = parent): void {
+      for (const listener of [...listeners]) listener({ source, origin: from, data });
+    }
+    const broker = new PluginBroker();
+    const pending = broker.getSettings();
+    const id = posted[0]?.id;
+    expect(typeof id).toBe('string');
+    const response = { apiVersion: 1, id, ok: true };
+    reply({ ...response, result: { allowed: false } }, 'http://127.0.0.1:41328');
+    reply({ ...response, result: { allowed: false } }, origin, {});
+    reply({ ...response, result: { allowed: true } });
+    expect(await pending).toEqual({ allowed: true });
+
+    const editions: unknown[] = [];
+    const stop = broker.subscribe('host.locale', (value) => editions.push(value));
+    const subscribed = posted.find(({ method }) => method === 'events.subscribe');
+    expect(typeof subscribed?.id).toBe('string');
+    reply({ apiVersion: 1, id: subscribed?.id, ok: true });
+    reply({ apiVersion: 1, event: 'host.locale', data: 'de' }, 'http://localhost:41327');
+    reply({ apiVersion: 1, event: 'host.locale', data: 'es' });
+    await Bun.sleep(0);
+    expect(editions).toEqual(['es']);
+    stop();
+    const removed = posted.find(({ method }) => method === 'events.unsubscribe');
+    expect(typeof removed?.id).toBe('string');
+    reply({ apiVersion: 1, id: removed?.id, ok: true });
+    await Bun.sleep(0);
+    broker.dispose();
+  }
+});
+
+test('missing or noncanonical native descriptor does not trust the loopback parent', async () => {
+  mock.module('http://tiktools-plugin.app/invalid_probe/__tiktools/native-dev-origin.js', () => ({
+    default: 'http://127.0.0.1:41327/path',
+  }));
+  for (const owner of ['missing_probe', 'invalid_probe']) {
+    const posted: Array<Record<string, unknown>> = [];
+    const parent = { postMessage: (message: Record<string, unknown>) => posted.push(message) };
+    const frame: FakeWindow = {
+      parent,
+      location: { href: `http://tiktools-plugin.app/${owner}/index.html` },
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    };
+    const listeners = listenersOf(frame);
+    installWindow(frame);
+    const broker = new PluginBroker();
+    const pending = broker.getSettings();
+    const settled = pending.then(() => 'accepted', (error: Error) => error.message);
+    const data = { apiVersion: 1, id: posted[0]?.id, ok: true, result: {} };
+    listeners[0]?.({ data, origin: 'http://127.0.0.1:41327', source: parent });
+    expect(await Promise.race([settled, Bun.sleep(20).then(() => 'pending')])).toBe('pending');
+    broker.dispose();
+    expect(await settled).toBe('broker disposed');
+  }
 });
 
 test('iframe broker accepts packaged shell host responses', async () => {

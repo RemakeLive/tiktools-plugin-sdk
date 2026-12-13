@@ -170,22 +170,73 @@ function nextRequestId(): string {
   return `broker-${instancePrefix}-${++requestSequence}`;
 }
 
-function isHostMessage(frame: Window, event: MessageEvent): boolean {
-  if (event.source !== frame.parent) return false;
-  const url = frame.location?.href;
-  if (!url) return false;
-  const frameUrl = new URL(url);
-  if ((frameUrl.protocol === 'http:' || frameUrl.protocol === 'https:')
-    && LOOPBACK_FRAME_HOSTS.has(frameUrl.hostname)) {
-    // Local-web serves both the shell and the iframe document from the same
-    // listener. The document URL retains that origin despite sandboxing.
-    return event.origin === frameUrl.origin;
+const NATIVE_DEV_ORIGIN_RESOURCE = '__tiktools/native-dev-origin.js';
+const PLUGIN_ID = /^[A-Za-z_][A-Za-z0-9._-]{0,127}$/;
+const nativeDevOrigins = new WeakMap<Window, { url: string; origin: Promise<string | null> }>();
+
+function parseUrl(value: string): URL | null {
+  try {
+    return new URL(value);
+  } catch {
+    return null;
   }
-  // The embedded desktop shell serves plugin assets on a separate scheme
-  // (or WebView2's reserved rewrite). Only known packaged parents apply.
-  const packaged = frameUrl.protocol === 'tiktools-plugin:' && frameUrl.host === 'app'
-    || frameUrl.origin === 'http://tiktools-plugin.app';
-  return packaged && PACKAGED_HOST_ORIGINS.has(event.origin);
+}
+
+function loopbackOrigin(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const parsed = parseUrl(value);
+  if (!parsed || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')
+    || !LOOPBACK_FRAME_HOSTS.has(parsed.hostname) || parsed.origin !== value) return null;
+  return parsed.origin;
+}
+
+function isNativePluginDocument(url: URL): boolean {
+  return !url.username && !url.password && (
+    (url.protocol === 'tiktools-plugin:' && url.host === 'app')
+    || url.origin === 'http://tiktools-plugin.app'
+  );
+}
+
+function nativeDevOriginUrl(frameUrl: URL): string | null {
+  const owner = frameUrl.pathname.split('/')[1] ?? '';
+  return PLUGIN_ID.test(owner) ? new URL(`/${owner}/${NATIVE_DEV_ORIGIN_RESOURCE}`, frameUrl).href : null;
+}
+
+function loadNativeDevOrigin(frame: Window, url: string): Promise<string | null> {
+  const existing = nativeDevOrigins.get(frame);
+  if (existing?.url === url) return existing.origin;
+  // Use the host-reserved resource even for SDKs bundled inside plugin assets.
+  // No URL query, referrer or value supplied by the parent can choose the origin.
+  const origin = import(/* @vite-ignore */ url)
+    .then((module: { default?: unknown }) => loopbackOrigin(module.default), () => null);
+  nativeDevOrigins.set(frame, { url, origin });
+  return origin;
+}
+
+function deliverHostMessage(frame: Window, event: MessageEvent, deliver: (data: unknown) => void): void {
+  if (frame.parent === frame || event.source !== frame.parent) return;
+  const frameUrl = parseUrl(frame.location?.href ?? '');
+  if (!frameUrl) return;
+  if (loopbackOrigin(frameUrl.origin)) {
+    // Local-web serves both the shell and the opaque iframe from one listener.
+    if (event.origin === frameUrl.origin) deliver(event.data);
+    return;
+  }
+  if (!isNativePluginDocument(frameUrl)) return;
+  if (PACKAGED_HOST_ORIGINS.has(event.origin)) {
+    deliver(event.data);
+    return;
+  }
+  if (!loopbackOrigin(event.origin)) return;
+  const descriptor = nativeDevOriginUrl(frameUrl);
+  if (!descriptor) return;
+  void loadNativeDevOrigin(frame, descriptor).then((expected) => {
+    const currentUrl = parseUrl(frame.location?.href ?? '');
+    if (expected === event.origin && frame.parent !== frame && event.source === frame.parent
+      && currentUrl && isNativePluginDocument(currentUrl) && nativeDevOriginUrl(currentUrl) === descriptor) {
+      deliver(event.data);
+    }
+  });
 }
 
 type FrameTopicMethod = 'events.subscribe' | 'events.unsubscribe';
@@ -215,11 +266,12 @@ class FrameTopicRegistry {
   private readonly waiting = new Set<string>();
   private readonly replies = new Map<string, (result: FrameTopicResult) => void>();
   private readonly onMessage = (event: MessageEvent): void => {
-    if (!isHostMessage(this.frame, event)) return;
     const data = event.data;
-    if (!data || data.apiVersion !== BROKER_API_VERSION || typeof data.id !== 'string') return;
-    const result = data.ok === true ? 'accepted' : data.error === BROKER_BUSY_ERROR ? 'busy' : 'rejected';
-    this.replies.get(data.id)?.(result);
+    if (!data || data.apiVersion !== BROKER_API_VERSION || typeof data.id !== 'string' || !this.replies.has(data.id)) return;
+    deliverHostMessage(this.frame, event, () => {
+      const result = data.ok === true ? 'accepted' : data.error === BROKER_BUSY_ERROR ? 'busy' : 'rejected';
+      this.replies.get(data.id)?.(result);
+    });
   };
 
   constructor(private readonly frame: Window) {}
@@ -420,8 +472,9 @@ export class PluginBroker {
   >();
   private readonly listeners = new Map<string, Set<(data: unknown) => void>>();
   private readonly onMessage = (event: MessageEvent): void => {
-    if (!isHostMessage(window, event)) return;
-    this.handleMessage(event.data);
+    deliverHostMessage(window, event, (data) => {
+      if (!this.disposed) this.handleMessage(data);
+    });
   };
 
   constructor() {

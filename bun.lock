@@ -20,7 +20,7 @@
     },
     "packages/plugin-ui": {
       "name": "@tiktools/plugin-ui",
-      "version": "4.4.5",
+      "version": "4.4.6",
       "dependencies": {
         "@remakelive/tour-engine": "https://github.com/RemakeLive/tour-engine/releases/download/v0.1.0/remakelive-tour-engine-0.1.0.tgz",
       },
