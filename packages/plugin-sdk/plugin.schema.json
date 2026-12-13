@@ -209,6 +209,6 @@
       "maxItems": 4,
       "items": { "type": "string", "pattern": "^[\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?:[aA][uU][dD][iI][oO]|[cC][hH][aA][tT]|[gG][aA][mM][eE][sS]|[oO][vV][eE][rR][lL][aA][yY][sS]|[mM][oO][dD][eE][rR][aA][tT][iI][oO][nN]|[iI][nN][tT][eE][gG][rR][aA][tT][iI][oO][nN][sS]|[uU][tT][iI][lL][iI][tT][iI][eE][sS]|[aA][iI])[\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?![\\s\\S])" }
     },
-    "changelog": { "$ref": "#/$defs/packageRelativePath", "type": "string", "pattern": "\\.[mM][dD](?![\\s\\S])" }
+    "changelog": { "$ref": "#/$defs/packageRelativePath", "type": "string", "maxLength": 256, "pattern": "\\.[mM][dD](?![\\s\\S])" }
   }
 }

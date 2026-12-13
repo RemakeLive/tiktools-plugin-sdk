@@ -274,7 +274,7 @@ test('package entries and changelogs follow the host relative-path rules', () =>
   for (const changelog of ['CHANGELOG.md', 'notes/changes.MD', '.\\notes\\changes.Md']) {
     expect(check({ ...declarative, changelog }), changelog).toBe(true);
   }
-  for (const changelog of ['../CHANGELOG.md', 'notes/../changes.md', '/changes.md', 'C:\\changes.md', 'notes//changes.md', 'notes/changes.txt', 'notes/changes.md\n']) {
+  for (const changelog of ['../CHANGELOG.md', 'notes/../changes.md', '/changes.md', 'C:\\changes.md', 'notes//changes.md', 'notes/changes.txt', 'notes/changes.md\n', 'x'.repeat(254) + '.md']) {
     expect(check({ ...declarative, changelog }), JSON.stringify(changelog)).toBe(false);
   }
 });
