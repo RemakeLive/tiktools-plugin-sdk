@@ -676,7 +676,7 @@ test('both broker URLs own one frame catalog across individual client disposal',
     title: 'Guide', description: '', labels: { next: 'Next', back: 'Back', done: 'Done', skip: 'Skip' },
     steps: () => [],
   };
-  const a = registerPluginGuide(first, { ...base, id: 'first' });
+  const a = registerPluginGuide(first, { ...base, id: 'first', beforeStart: () => started.push('first') });
   const b = registerOther(second, { ...base, id: 'second', beforeStart: () => started.push('second') });
   expect(subscribeMethods(host)).toEqual(['events.subscribe', 'events.subscribe']);
   host.respond('events.subscribe', true);
@@ -686,7 +686,8 @@ test('both broker URLs own one frame catalog across individual client disposal',
   host.respond('guides.announce', true);
   await Promise.resolve();
   first.dispose();
-  a.dispose();
+  a.start();
+  expect(started).toEqual([]);
   expect(host.requests.at(-1)).toMatchObject({
     method: 'guides.announce', params: { guides: [{ id: 'second' }] },
   });

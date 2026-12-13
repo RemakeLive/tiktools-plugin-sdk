@@ -453,6 +453,16 @@ export class PluginBroker {
     return frame[FRAME_GUIDE_PUBLISHER] ??= new PluginBroker();
   }
 
+  /** @internal Remove just this client's registerPluginGuide handles on disposal. */
+  trackGuideCleanup(cleanup: Unsubscribe): Unsubscribe {
+    if (this.disposed) {
+      cleanup();
+      return () => undefined;
+    }
+    this.subscriptions.add(cleanup);
+    return () => { this.subscriptions.delete(cleanup); };
+  }
+
   private handleMessage(data: unknown): void {
     if (!data || typeof data !== 'object' || Array.isArray(data)) return;
     const envelope = data as Record<string, unknown>;

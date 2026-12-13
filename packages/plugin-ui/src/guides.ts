@@ -23,7 +23,7 @@ export interface PluginGuideHandle {
 }
 
 type GuideBroker = Pick<PluginBroker, 'announceGuides' | 'onTourStart' | 'watchLocale'>
-  & Partial<Pick<PluginBroker, typeof FRAME_GUIDE_PUBLISHER>>;
+  & Partial<Pick<PluginBroker, typeof FRAME_GUIDE_PUBLISHER | 'trackGuideCleanup'>>;
 type RegisteredGuide = { getInfo: () => PluginGuideInfo; start: () => void };
 type GuideGroup = { guides: Map<string, RegisteredGuide>; unsubscribe: Unsubscribe[] };
 const MAX_FRAME_GUIDES = 16;
@@ -66,6 +66,7 @@ export function registerPluginGuide(broker: GuideBroker, guide: PluginGuideDefin
   let tour: TourHandle | null = null;
   let disposed = false;
   let generation = 0;
+  let forgetCleanup: Unsubscribe | undefined;
   // Custom adapters retain broker-scoped ownership. The real iframe client
   // shares a publisher (and its guide group) across both hosted module URLs.
   const framePublisher: GuidePublisher | undefined = broker[FRAME_GUIDE_PUBLISHER]?.();
@@ -110,6 +111,7 @@ export function registerPluginGuide(broker: GuideBroker, guide: PluginGuideDefin
   function dispose(): void {
     if (disposed) return;
     disposed = true;
+    forgetCleanup?.();
     group.guides.delete(guide.id);
     const remaining = group.guides.size > 0;
     if (!remaining) {
@@ -135,6 +137,7 @@ export function registerPluginGuide(broker: GuideBroker, guide: PluginGuideDefin
       }));
     }
     announce();
+    forgetCleanup = broker.trackGuideCleanup?.(dispose);
   } catch (error) {
     // Registering is atomic for local state and listeners even if a provided
     // broker rejects its initial subscription or announcement.
