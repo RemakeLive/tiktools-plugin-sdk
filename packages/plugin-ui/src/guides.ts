@@ -1,4 +1,4 @@
-import type { PluginBroker, PluginGuideInfo, Unsubscribe } from './broker.ts';
+import { FRAME_GUIDE_PUBLISHER, type PluginBroker, type PluginGuideInfo, type Unsubscribe } from './broker.ts';
 import { startTour, type TourHandle, type TourOptions, type TourStep } from './tour.ts';
 
 /** One interactive guide owned by a plugin webview. The steps stay inside the
@@ -22,10 +22,14 @@ export interface PluginGuideHandle {
   dispose(): void;
 }
 
-type GuideBroker = Pick<PluginBroker, 'announceGuides' | 'onTourStart' | 'watchLocale'>;
+type GuideBroker = Pick<PluginBroker, 'announceGuides' | 'onTourStart' | 'watchLocale'>
+  & Partial<Pick<PluginBroker, typeof FRAME_GUIDE_PUBLISHER>>;
 type RegisteredGuide = { getInfo: () => PluginGuideInfo; start: () => void };
 type GuideGroup = { guides: Map<string, RegisteredGuide>; unsubscribe: Unsubscribe[] };
-const groups = new WeakMap<GuideBroker, GuideGroup>();
+const MAX_FRAME_GUIDES = 16;
+const FRAME_GUIDE_GROUP = Symbol.for('tiktools.guides.frame-group.v1');
+const localGroups = new WeakMap<GuideBroker, GuideGroup>();
+type GuidePublisher = GuideBroker & { [FRAME_GUIDE_GROUP]?: GuideGroup };
 
 function announceGroup(broker: GuideBroker, group: GuideGroup): void {
   // The host replaces the catalog for this webview on each announcement.
@@ -62,9 +66,15 @@ export function registerPluginGuide(broker: GuideBroker, guide: PluginGuideDefin
   let tour: TourHandle | null = null;
   let disposed = false;
   let generation = 0;
-  const existingGroup = groups.get(broker);
+  // Custom adapters retain broker-scoped ownership. The real iframe client
+  // shares a publisher (and its guide group) across both hosted module URLs.
+  const framePublisher: GuidePublisher | undefined = broker[FRAME_GUIDE_PUBLISHER]?.();
+  const publisher = framePublisher ?? broker;
+  const currentGroup = () => framePublisher ? framePublisher[FRAME_GUIDE_GROUP] : localGroups.get(broker);
+  const existingGroup = currentGroup();
   const group: GuideGroup = existingGroup ?? { guides: new Map(), unsubscribe: [] };
   if (group.guides.has(guide.id)) throw new Error(`duplicate plugin guide id \`${guide.id}\``);
+  if (group.guides.size >= MAX_FRAME_GUIDES) throw new Error(`a plugin guide catalog supports at most ${MAX_FRAME_GUIDES} guides`);
 
   function stop(): void {
     generation += 1;
@@ -94,7 +104,7 @@ export function registerPluginGuide(broker: GuideBroker, guide: PluginGuideDefin
   }
 
   function announce(): void {
-    if (!disposed) announceGroup(broker, group);
+    if (!disposed) announceGroup(publisher, group);
   }
 
   function dispose(): void {
@@ -102,22 +112,26 @@ export function registerPluginGuide(broker: GuideBroker, guide: PluginGuideDefin
     disposed = true;
     group.guides.delete(guide.id);
     const remaining = group.guides.size > 0;
-    if (!remaining) groups.delete(broker);
-    // The broker requires a tour subscription to send an announcement, even
-    // for an empty catalog. Announce before unsubscribing the last guide.
-    const actions = [() => announceGroup(broker, group)];
+    if (!remaining) {
+      if (framePublisher) delete framePublisher[FRAME_GUIDE_GROUP];
+      else localGroups.delete(broker);
+    }
+    const actions = [() => announceGroup(publisher, group)];
     if (!remaining) actions.push(...group.unsubscribe.splice(0));
     actions.push(stop);
     cleanUp(actions);
   }
 
   group.guides.set(guide.id, { getInfo: () => info(guide), start });
-  if (!existingGroup) groups.set(broker, group);
+  if (!existingGroup) {
+    if (framePublisher) framePublisher[FRAME_GUIDE_GROUP] = group;
+    else localGroups.set(broker, group);
+  }
   try {
     if (!existingGroup) {
-      group.unsubscribe.push(broker.onTourStart((tourId) => group.guides.get(tourId)?.start()));
-      group.unsubscribe.push(broker.watchLocale(() => {
-        if (groups.get(broker) === group) announceGroup(broker, group);
+      group.unsubscribe.push(publisher.onTourStart((tourId) => group.guides.get(tourId)?.start()));
+      group.unsubscribe.push(publisher.watchLocale(() => {
+        if (currentGroup() === group) announceGroup(publisher, group);
       }));
     }
     announce();

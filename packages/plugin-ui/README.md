@@ -121,9 +121,11 @@ cleared number is saved as `null`, not zero.
 `@tiktools/plugin-ui/guides` completes the replacement for iframe-owned plugin
 guides: `registerPluginGuide` announces catalog metadata through the broker,
 re-announces on host locale changes, starts the local sandboxed tour when the
-host catalog requests its id, and owns cleanup. Register guides with unique
-IDs on the same broker to publish them together, and call `dispose()` when
-removing a guide. Guide execution still uses
+host catalog requests its id, and owns cleanup. Each iframe may register up
+to 16 guides with unique IDs, even across multiple broker clients. A 17th
+registration throws before changing the catalog. Call `dispose()` on a guide
+handle when removing it. The low-level `announceGuides()` API replaces the
+whole frame catalog and should not be mixed with this helper. Guide execution still uses
 `@tiktools/plugin-ui/tour` inside the plugin document.
 
 ## Sandboxed tours

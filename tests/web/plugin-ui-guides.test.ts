@@ -118,3 +118,30 @@ test('a throwing cleanup does not leave a guide active or skip other callbacks',
   expect(handle.active()).toBe(false);
   expect(document.querySelector('[role=dialog]')).toBeNull();
 });
+
+test('a seventeenth guide leaves the accepted catalog intact and does not consume a slot', () => {
+  const announcements: string[][] = [];
+  const broker = {
+    announceGuides(guides: Array<{ id: string }>) { announcements.push(guides.map((guide) => guide.id)); },
+    onTourStart: () => () => undefined,
+    watchLocale: () => () => undefined,
+  };
+  const create = (id: string) => registerPluginGuide(broker, {
+    id, title: id, description: '', labels, steps: () => [],
+  });
+  const handles = Array.from({ length: 16 }, (_, index) => create(`guide-${index}`));
+  try {
+    expect(announcements.at(-1)).toHaveLength(16);
+    const before = announcements.length;
+    expect(() => create('over-limit')).toThrow('at most 16');
+    expect(announcements).toHaveLength(before);
+    handles[0]?.dispose();
+    const replacement = create('replacement');
+    expect(announcements.at(-1)).toHaveLength(16);
+    expect(announcements.at(-1)).not.toContain('guide-0');
+    replacement.dispose();
+  } finally {
+    for (const handle of handles) handle.dispose();
+  }
+  expect(announcements.at(-1)).toEqual([]);
+});

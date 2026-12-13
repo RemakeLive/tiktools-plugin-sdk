@@ -1,6 +1,7 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
 
 import { createBrokerClient, PluginBroker } from '../../packages/plugin-ui/src/broker.ts';
+import { registerPluginGuide } from '../../packages/plugin-ui/src/guides.ts';
 
 type BrokerMessageEvent = {
   data: unknown;
@@ -570,5 +571,136 @@ test('a disposed client never announces queued guides after a late response', ()
   broker.dispose();
   host.respond('events.subscribe', true);
   expect(subscribeMethods(host)).toEqual(['events.subscribe', 'events.unsubscribe']);
+  host.respond('events.unsubscribe', true);
+});
+
+test('a waiting catalog reuses its tour listener after a transient rejection', async () => {
+  const host = iframeFixture();
+  const broker = createBrokerClient();
+  const started: string[] = [];
+  const guide = { id: 'guide', title: 'First', description: '', steps: 1 };
+  const release = broker.onTourStart((id) => started.push(id));
+  broker.announceGuides([guide]);
+  host.respond('events.subscribe', false, false, 'plugin broker admission full');
+  broker.announceGuides([{ ...guide, title: 'Latest' }]);
+  expect(subscribeMethods(host)).toEqual(['events.subscribe']);
+
+  await Bun.sleep(130);
+  expect(subscribeMethods(host)).toEqual(['events.subscribe', 'events.subscribe']);
+  host.respond('events.subscribe', true);
+  expect(host.requests.at(-1)).toMatchObject({
+    method: 'guides.announce', params: { guides: [{ ...guide, title: 'Latest' }] },
+  });
+  host.respond('guides.announce', true);
+  host.event('host.tour-start', 'guide');
+  expect(started).toEqual(['guide']);
+
+  release();
+  host.respond('events.unsubscribe', true);
+  broker.dispose();
+});
+
+test('an explicit catalog refresh reattempts a previously unready watch', () => {
+  const host = iframeFixture();
+  const broker = createBrokerClient();
+  const started: string[] = [];
+  broker.onTourStart((id) => started.push(id));
+  host.respond('events.subscribe', false, false, 'plugin broker admission full');
+  broker.announceGuides([{ id: 'guide', title: 'Guide', description: '', steps: 1 }]);
+  expect(subscribeMethods(host)).toEqual(['events.subscribe', 'events.subscribe']);
+  host.respond('events.subscribe', true);
+  host.respond('guides.announce', true);
+  host.event('host.tour-start', 'guide');
+  expect(started).toEqual(['guide']);
+  broker.dispose();
+  host.respond('events.unsubscribe', true);
+});
+
+test('a removed tour listener cancels its scheduled retry', async () => {
+  const host = iframeFixture();
+  const broker = createBrokerClient();
+  const remove = broker.onTourStart(() => undefined);
+  broker.announceGuides([{ id: 'guide', title: 'Guide', description: '', steps: 1 }]);
+  host.respond('events.subscribe', false, false, 'plugin broker admission full');
+  remove();
+  await Bun.sleep(130);
+  expect(subscribeMethods(host)).toEqual(['events.subscribe']);
+  broker.dispose();
+});
+
+test('replacement locale watch waits for its subscription before reading', async () => {
+  const host = iframeFixture();
+  const broker = createBrokerClient();
+  const first = broker.watchLocale(() => undefined);
+  host.respond('events.subscribe', true);
+  host.respond('host.locale', 'en');
+  first();
+  const values: string[] = [];
+  broker.watchLocale((locale) => values.push(locale));
+  expect(subscribeMethods(host)).toEqual(['events.subscribe', 'host.locale', 'events.unsubscribe']);
+
+  host.respond('events.unsubscribe', true);
+  expect(host.requests.at(-1)?.method).toBe('events.subscribe');
+  host.respond('events.subscribe', true);
+  expect(host.requests.at(-1)?.method).toBe('host.locale');
+  host.respond('host.locale', 'es');
+  await new Promise<void>((resolve) => queueMicrotask(resolve));
+  expect(values).toEqual(['es']);
+  broker.dispose();
+  host.respond('events.unsubscribe', true);
+});
+
+test('an older iframe without host watches still reads one locale snapshot', async () => {
+  const host = iframeFixture();
+  const broker = createBrokerClient();
+  const values: string[] = [];
+  broker.watchLocale((locale) => values.push(locale));
+  host.respond('events.subscribe', null, false, 'unsupported topic');
+  host.respond('host.locale', 'en');
+  await new Promise<void>((resolve) => queueMicrotask(resolve));
+  expect(values).toEqual(['en']);
+  expect(subscribeMethods(host)).toEqual(['events.subscribe', 'host.locale']);
+  broker.dispose();
+});
+
+test('both broker URLs own one frame catalog across individual client disposal', async () => {
+  const host = iframeFixture();
+  const first = createBrokerClient();
+  const otherBrokerUrl = '../../packages/plugin-ui/src/broker.ts?legacy-catalog-copy';
+  const otherGuideUrl = '../../packages/plugin-ui/src/guides.ts?legacy-catalog-copy';
+  const { createBrokerClient: createOther } = await import(otherBrokerUrl) as typeof import('../../packages/plugin-ui/src/broker.ts');
+  const { registerPluginGuide: registerOther } = await import(otherGuideUrl) as typeof import('../../packages/plugin-ui/src/guides.ts');
+  const second = createOther();
+  const started: string[] = [];
+  const base = {
+    title: 'Guide', description: '', labels: { next: 'Next', back: 'Back', done: 'Done', skip: 'Skip' },
+    steps: () => [],
+  };
+  const a = registerPluginGuide(first, { ...base, id: 'first' });
+  const b = registerOther(second, { ...base, id: 'second', beforeStart: () => started.push('second') });
+  expect(subscribeMethods(host)).toEqual(['events.subscribe', 'events.subscribe']);
+  host.respond('events.subscribe', true);
+  expect(host.requests.at(-1)).toMatchObject({
+    method: 'guides.announce', params: { guides: [{ id: 'first' }, { id: 'second' }] },
+  });
+  host.respond('guides.announce', true);
+  await Promise.resolve();
+  first.dispose();
+  a.dispose();
+  expect(host.requests.at(-1)).toMatchObject({
+    method: 'guides.announce', params: { guides: [{ id: 'second' }] },
+  });
+  host.respond('guides.announce', true);
+  await Promise.resolve();
+  host.event('host.tour-start', 'second');
+  expect(started).toEqual(['second']);
+
+  b.dispose();
+  const updates = host.requests.filter(({ method }) => method === 'guides.announce');
+  expect(updates.at(-1)).toMatchObject({ params: { guides: [] } });
+  second.dispose();
+  host.respond('events.subscribe', true);
+  host.respond('guides.announce', true);
+  host.respond('events.unsubscribe', true);
   host.respond('events.unsubscribe', true);
 });
