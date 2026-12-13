@@ -24,16 +24,58 @@ export interface PluginGuideHandle {
 
 type GuideBroker = Pick<PluginBroker, 'announceGuides' | 'onTourStart' | 'watchLocale'>
   & Partial<Pick<PluginBroker, typeof FRAME_GUIDE_PUBLISHER | 'trackGuideCleanup'>>;
-type RegisteredGuide = { getInfo: () => PluginGuideInfo; start: () => void };
-type GuideGroup = { guides: Map<string, RegisteredGuide>; unsubscribe: Unsubscribe[] };
+type RegisteredGuide = {
+  getInfo: () => PluginGuideInfo;
+  metadata: PluginGuideInfo;
+  start: () => void;
+};
+type GuideGroup = {
+  guides: Map<string, RegisteredGuide>;
+  unsubscribe: Unsubscribe[];
+  revision: number;
+  collecting: boolean;
+};
 const MAX_FRAME_GUIDES = 16;
+const MAX_GUIDE_TITLE = 120;
+const MAX_GUIDE_DESCRIPTION = 400;
+const MAX_GUIDE_STEPS = 32;
+const GUIDE_ID = /^[a-z0-9-]{1,64}$/u;
 const FRAME_GUIDE_GROUP = Symbol.for('tiktools.guides.frame-group.v1');
 const localGroups = new WeakMap<GuideBroker, GuideGroup>();
 type GuidePublisher = GuideBroker & { [FRAME_GUIDE_GROUP]?: GuideGroup };
 
-function announceGroup(broker: GuideBroker, group: GuideGroup): void {
-  // The host replaces the catalog for this webview on each announcement.
-  broker.announceGuides([...group.guides.values()].map((guide) => guide.getInfo()));
+function announceGroup(broker: GuideBroker, group: GuideGroup, initial?: RegisteredGuide): void {
+  // Nested membership changes can publish with the last known good metadata
+  // without calling the user callback that caused the change a second time.
+  if (group.collecting) {
+    broker.announceGuides([...group.guides.values()].map((guide) => guide.metadata));
+    return;
+  }
+  const revision = group.revision;
+  const refreshed: Array<{ guide: RegisteredGuide; metadata: PluginGuideInfo }> = [];
+  const errors: Array<{ id: string; error: unknown }> = [];
+  group.collecting = true;
+  try {
+    for (const guide of [...group.guides.values()]) {
+      let metadata = guide.metadata;
+      if (guide !== initial) {
+        try {
+          metadata = guide.getInfo();
+        } catch (error) {
+          // Publishing valid siblings (or an empty withdrawal) must not
+          // depend on every localized title and steps callback succeeding.
+          errors.push({ id: metadata.id, error });
+        }
+      }
+      if (group.revision !== revision) return;
+      refreshed.push({ guide, metadata });
+    }
+  } finally {
+    group.collecting = false;
+  }
+  for (const { guide, metadata } of refreshed) guide.metadata = metadata;
+  broker.announceGuides(refreshed.map(({ metadata }) => metadata));
+  for (const { id, error } of errors) console.warn(`Could not refresh plugin guide ${id}`, error);
 }
 
 function cleanUp(actions: Array<() => void>): void {
@@ -50,13 +92,15 @@ function cleanUp(actions: Array<() => void>): void {
   if (failures.length > 1) throw new AggregateError(failures, 'Plugin guide cleanup failed');
 }
 
-function info(guide: PluginGuideDefinition): PluginGuideInfo {
-  return {
-    id: guide.id,
-    title: guide.title,
-    description: guide.description,
-    steps: guide.steps().length,
-  };
+function info(id: string, guide: PluginGuideDefinition): PluginGuideInfo {
+  const { title, description } = guide;
+  if (typeof title !== 'string' || title.trim().length === 0 || title.length > MAX_GUIDE_TITLE
+    || typeof description !== 'string' || description.length > MAX_GUIDE_DESCRIPTION) {
+    throw new Error(`invalid catalog metadata for plugin guide \`${id}\``);
+  }
+  const steps = guide.steps();
+  if (!Array.isArray(steps)) throw new Error(`plugin guide \`${id}\` must return an array of steps`);
+  return { id, title, description, steps: Math.min(steps.length, MAX_GUIDE_STEPS) };
 }
 
 /** Registers a sandboxed plugin tour with the host catalog and starts it when
@@ -72,10 +116,20 @@ export function registerPluginGuide(broker: GuideBroker, guide: PluginGuideDefin
   const framePublisher: GuidePublisher | undefined = broker[FRAME_GUIDE_PUBLISHER]?.();
   const publisher = framePublisher ?? broker;
   const currentGroup = () => framePublisher ? framePublisher[FRAME_GUIDE_GROUP] : localGroups.get(broker);
+  const id = guide.id;
+  if (typeof id !== 'string' || !GUIDE_ID.test(id)) throw new Error('invalid plugin guide id');
+  const validateSpace = (group: GuideGroup | undefined): void => {
+    if (!group) return;
+    if (group.guides.has(id)) throw new Error(`duplicate plugin guide id \`${id}\``);
+    if (group.guides.size >= MAX_FRAME_GUIDES) throw new Error(`a plugin guide catalog supports at most ${MAX_FRAME_GUIDES} guides`);
+  };
+  validateSpace(currentGroup());
+  // Validate before mutating the group. steps() may synchronously change the
+  // active group, so check membership and capacity again after calling it.
+  const initialMetadata = info(id, guide);
   const existingGroup = currentGroup();
-  const group: GuideGroup = existingGroup ?? { guides: new Map(), unsubscribe: [] };
-  if (group.guides.has(guide.id)) throw new Error(`duplicate plugin guide id \`${guide.id}\``);
-  if (group.guides.size >= MAX_FRAME_GUIDES) throw new Error(`a plugin guide catalog supports at most ${MAX_FRAME_GUIDES} guides`);
+  validateSpace(existingGroup);
+  const group: GuideGroup = existingGroup ?? { guides: new Map(), unsubscribe: [], revision: 0, collecting: false };
 
   function stop(): void {
     generation += 1;
@@ -112,7 +166,8 @@ export function registerPluginGuide(broker: GuideBroker, guide: PluginGuideDefin
     if (disposed) return;
     disposed = true;
     forgetCleanup?.();
-    group.guides.delete(guide.id);
+    group.guides.delete(id);
+    group.revision += 1;
     const remaining = group.guides.size > 0;
     if (!remaining) {
       if (framePublisher) delete framePublisher[FRAME_GUIDE_GROUP];
@@ -124,7 +179,9 @@ export function registerPluginGuide(broker: GuideBroker, guide: PluginGuideDefin
     cleanUp(actions);
   }
 
-  group.guides.set(guide.id, { getInfo: () => info(guide), start });
+  const entry = { getInfo: () => info(id, guide), metadata: initialMetadata, start };
+  group.guides.set(id, entry);
+  group.revision += 1;
   if (!existingGroup) {
     if (framePublisher) framePublisher[FRAME_GUIDE_GROUP] = group;
     else localGroups.set(broker, group);
@@ -136,7 +193,7 @@ export function registerPluginGuide(broker: GuideBroker, guide: PluginGuideDefin
         if (currentGroup() === group) announceGroup(publisher, group);
       }));
     }
-    announce();
+    if (!disposed) announceGroup(publisher, group, entry);
     forgetCleanup = broker.trackGuideCleanup?.(dispose);
   } catch (error) {
     // Registering is atomic for local state and listeners even if a provided

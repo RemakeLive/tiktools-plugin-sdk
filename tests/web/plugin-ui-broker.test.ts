@@ -705,3 +705,135 @@ test('both broker URLs own one frame catalog across individual client disposal',
   host.respond('events.unsubscribe', true);
   host.respond('events.unsubscribe', true);
 });
+
+/** Runs only the client deadlines chosen by a test; real wall time is irrelevant. */
+function captureDeadlines(delays: number[]) {
+  const callbacks = new Map<number, Array<{ timer: ReturnType<typeof setTimeout>; expire: () => void }>>();
+  const original = globalThis.setTimeout;
+  const timeout = spyOn(globalThis, 'setTimeout');
+  timeout.mockImplementation(((callback: () => void, delay?: number) => {
+    if (delay === undefined || !delays.includes(delay)) return original(callback, delay);
+    const timer = original(() => undefined, delay);
+    const captured = callbacks.get(delay) ?? [];
+    captured.push({ timer, expire: callback });
+    callbacks.set(delay, captured);
+    return timer;
+  }) as typeof setTimeout);
+  return {
+    expire(delay: number) {
+      const head = callbacks.get(delay)?.shift();
+      if (!head) throw new Error(`No captured deadline for ${delay}`);
+      head.expire();
+    },
+    restore() {
+      for (const captured of callbacks.values()) {
+        for (const { timer } of captured) clearTimeout(timer);
+      }
+      timeout.mockRestore();
+    },
+  };
+}
+
+test('replacement watcher reestablishes the same topic after an unanswered removal', async () => {
+  const host = iframeFixture();
+  const broker = createBrokerClient();
+  const remove = broker.watchLocale(() => undefined);
+  host.respond('events.subscribe', true);
+  host.respond('host.locale', 'en');
+  const time = captureDeadlines([31_000]);
+  try {
+    remove();
+    const values: string[] = [];
+    broker.watchLocale((locale) => values.push(locale));
+    time.expire(31_000);
+    expect(host.requests.at(-1)).toMatchObject({ method: 'events.subscribe', params: { topics: ['host.locale'] } });
+    expect(values).toEqual([]);
+    host.respond('events.subscribe', true);
+    host.respond('host.locale', 'es');
+    await new Promise<void>((resolve) => queueMicrotask(resolve));
+    host.event('host.locale', 'fr');
+    expect(values).toEqual(['es', 'fr']);
+    host.respond('events.unsubscribe', true);
+    broker.dispose();
+    host.respond('events.unsubscribe', true);
+  } finally {
+    time.restore();
+    broker.dispose();
+  }
+});
+
+test('an initial locale snapshot retries after a transient busy reply', async () => {
+  const host = iframeFixture();
+  const broker = createBrokerClient();
+  const values: string[] = [];
+  broker.watchLocale((locale) => values.push(locale));
+  host.respond('events.subscribe', true);
+  host.respond('host.locale', null, false, 'plugin broker admission full');
+  await Bun.sleep(130);
+  expect(subscribeMethods(host)).toEqual(['events.subscribe', 'host.locale', 'host.locale']);
+  host.respond('host.locale', 'es');
+  await new Promise<void>((resolve) => queueMicrotask(resolve));
+  expect(values).toEqual(['es']);
+  broker.dispose();
+  host.respond('events.unsubscribe', true);
+});
+
+test('a fresh host update cancels the initial value retry', async () => {
+  const host = iframeFixture();
+  const broker = createBrokerClient();
+  const values: string[] = [];
+  broker.watchTheme((theme) => values.push(theme));
+  host.respond('events.subscribe', true);
+  host.respond('host.theme', null, false, 'plugin broker admission full');
+  await new Promise<void>((resolve) => queueMicrotask(resolve));
+  host.event('host.theme', 'light');
+  await Bun.sleep(130);
+  expect(values).toEqual(['light']);
+  expect(subscribeMethods(host)).toEqual(['events.subscribe', 'host.theme']);
+  broker.dispose();
+  host.respond('events.unsubscribe', true);
+});
+
+test('ordinary iframe RPCs time out without cancelling a longer picker or later request', async () => {
+  const host = iframeFixture();
+  const time = captureDeadlines([31_000, 5 * 60_000]);
+  const broker = createBrokerClient();
+  try {
+    const lost = broker.getSettings();
+    const picker = broker.pickMedia();
+    time.expire(31_000);
+    await expect(lost).rejects.toThrow('no iframe broker reply for settings.get');
+    host.respond('settings.get', { stale: true });
+    const fresh = broker.getSettings();
+    host.respond('settings.get', { voice: 'F2' });
+    host.respond('media.pick', { selection: null });
+    expect(await fresh).toEqual({ voice: 'F2' });
+    expect(await picker).toBeNull();
+  } finally {
+    broker.dispose();
+    time.restore();
+  }
+});
+
+test('an unanswered announcement does not block the latest withdrawal', async () => {
+  const host = iframeFixture();
+  const time = captureDeadlines([5_000]);
+  const broker = createBrokerClient();
+  try {
+    const remove = broker.onTourStart(() => undefined);
+    broker.announceGuides([{ id: 'demo', title: 'Demo', description: '', steps: 1 }]);
+    host.respond('events.subscribe', true);
+    broker.announceGuides([]);
+    remove();
+    host.respond('events.unsubscribe', true);
+    time.expire(5_000);
+    await new Promise<void>((resolve) => queueMicrotask(resolve));
+    expect(host.requests.filter(({ method }) => method === 'guides.announce')).toHaveLength(2);
+    expect(host.requests.at(-1)).toMatchObject({ method: 'guides.announce', params: { guides: [] } });
+    host.respond('guides.announce', true); // late original acknowledgment
+    host.respond('guides.announce', true); // withdrawal acknowledgment
+  } finally {
+    broker.dispose();
+    time.restore();
+  }
+});

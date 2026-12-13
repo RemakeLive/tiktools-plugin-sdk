@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, expect, spyOn, test } from 'bun:test';
 import { registerPluginGuide, type PluginGuideHandle } from '../../packages/plugin-ui/src/guides.ts';
 
 afterEach(() => document.body.replaceChildren());
@@ -144,4 +144,95 @@ test('a seventeenth guide leaves the accepted catalog intact and does not consum
     for (const handle of handles) handle.dispose();
   }
   expect(announcements.at(-1)).toEqual([]);
+});
+
+function catalogFixture() {
+  const announcements: Array<Array<{ id: string; title: string }>> = [];
+  const callbacks: { tour?: (id: string) => void } = {};
+  const broker = {
+    announceGuides(guides: Array<{ id: string; title: string }>) {
+      announcements.push(guides.map(({ id, title }) => ({ id, title })));
+    },
+    onTourStart(tour: (id: string) => void) {
+      callbacks.tour = tour;
+      return () => { delete callbacks.tour; };
+    },
+    watchLocale: () => () => undefined,
+  };
+  return { announcements, callbacks, broker };
+}
+
+test('a metadata callback may remove another guide without restoring it in the catalog', () => {
+  const { announcements, broker } = catalogFixture();
+  let other: PluginGuideHandle | undefined;
+  let retire = false;
+  const a = registerPluginGuide(broker, {
+    id: 'guide-a', title: 'A', description: '', labels,
+    steps: () => {
+      if (retire) other?.dispose();
+      return [];
+    },
+  });
+  other = registerPluginGuide(broker, { id: 'guide-b', title: 'B', description: '', labels, steps: () => [] });
+  expect(announcements.at(-1)).toEqual([{ id: 'guide-a', title: 'A' }, { id: 'guide-b', title: 'B' }]);
+  retire = true;
+  a.announce();
+  expect(announcements.at(-1)).toEqual([{ id: 'guide-a', title: 'A' }]);
+  a.dispose();
+});
+
+test('catalog, tour dispatch and cleanup keep the original registration id', () => {
+  const { announcements, callbacks, broker } = catalogFixture();
+  const started: string[] = [];
+  const guide = {
+    id: 'intro', title: 'Intro', description: '', labels, steps: () => [],
+    beforeStart: () => started.push('intro'),
+  };
+  const handle = registerPluginGuide(broker, guide);
+  guide.id = 'basics';
+  guide.title = 'Basics';
+  handle.announce();
+  expect(announcements.at(-1)).toEqual([{ id: 'intro', title: 'Basics' }]);
+  callbacks.tour?.('basics');
+  callbacks.tour?.('intro');
+  expect(started).toEqual(['intro']);
+  handle.dispose();
+  expect(announcements.at(-1)).toEqual([]);
+});
+
+test('invalid initial metadata does not reserve a guide or block valid siblings', () => {
+  const { announcements, broker } = catalogFixture();
+  const guide = { id: 'intro', title: ' ', description: '', labels, steps: () => [] };
+  expect(() => registerPluginGuide(broker, guide)).toThrow('invalid catalog metadata');
+  expect(() => registerPluginGuide(broker, { ...guide, id: 'NOT-STABLE', title: 'Intro' })).toThrow('invalid plugin guide id');
+  expect(announcements).toEqual([]);
+  const valid = registerPluginGuide(broker, { ...guide, title: 'Intro' });
+  expect(announcements.at(-1)).toEqual([{ id: 'intro', title: 'Intro' }]);
+  valid.dispose();
+});
+
+test('removing a guide still withdraws it when a surviving metadata callback fails', () => {
+  const { announcements, broker } = catalogFixture();
+  const warning = spyOn(console, 'warn').mockImplementation(() => undefined);
+  let fault = false;
+  const a = registerPluginGuide(broker, {
+    id: 'guide-a', title: 'A', description: '', labels,
+    steps: () => {
+      if (fault) throw new Error('steps are temporarily unavailable');
+      return [];
+    },
+  });
+  const b = registerPluginGuide(broker, { id: 'guide-b', title: 'B', description: '', labels, steps: () => [] });
+  try {
+    fault = true;
+    b.dispose();
+    expect(announcements.at(-1)).toEqual([{ id: 'guide-a', title: 'A' }]);
+    expect(warning).toHaveBeenCalledTimes(1);
+    a.dispose();
+    expect(announcements.at(-1)).toEqual([]);
+  } finally {
+    warning.mockRestore();
+    a.dispose();
+    b.dispose();
+  }
 });
