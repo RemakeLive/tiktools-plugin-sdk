@@ -115,7 +115,9 @@ option stays unset. A control whose settings path cannot be edited is disabled
 and explains why; apps may localize that description with
 `unavailableSettingLabel` in the kit context. A saved range value the browser
 cannot represent is shown as invalid and blocks saving until the range is
-corrected; provide `invalidRangeSettingLabel` to localize that message. A
+corrected. If the slider has only one possible value, use the displayed
+**Use displayed value** button to confirm it. Provide
+`invalidRangeSettingLabel` and `confirmFixedRangeLabel` to localize these labels. A
 cleared number is saved as `null`, not zero.
 
 `@tiktools/plugin-ui/guides` completes the replacement for iframe-owned plugin
@@ -163,7 +165,7 @@ startTour(
       title: 'Server URL',
       body: 'The guide fills this once as a demonstration.',
       navigate: '#general',
-      prepare: () => showTab('general'),
+      prepare: () => view.showTab('tab', 'general'),
       perform: { type: 'input', value: 'http://127.0.0.1:8080' },
     },
     {
@@ -176,7 +178,7 @@ startTour(
       selector: '#modal-token',
       title: 'Token',
       body: 'Type demo-token inside the modal.',
-      prepare: () => openModal(),
+      prepare: () => view.openModal('guide-modal'),
       completion: { type: 'input', value: 'demo-token' },
     },
   ],

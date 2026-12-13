@@ -72,6 +72,8 @@ export interface PluginUiKitContext {
   unavailableSettingLabel?: string;
   /** Optional localized message for a saved range value the slider cannot show. */
   invalidRangeSettingLabel?: string;
+  /** Optional localized label for confirming a fixed range's displayed value. */
+  confirmFixedRangeLabel?: string;
   saveSettings?: (values: PluginKitSettings) => void | Promise<unknown>;
   /** A failed outcome is shown like a rejected callback; void is success. */
   executeAction?: (
@@ -122,7 +124,8 @@ const TAB_PANEL_CLASSES = 'ui-plugin-tab-panel';
 const TAB_PANEL_HIDDEN_CLASSES = 'hidden';
 const MODAL_CLASSES = 'ui-plugin-modal';
 const UNAVAILABLE_SETTING_LABEL = 'This setting is unavailable for the current configuration.';
-const INVALID_RANGE_SETTING_LABEL = 'Choose a value on the slider before saving this setting.';
+const INVALID_RANGE_SETTING_LABEL = 'Correct the slider value before saving this setting.';
+const CONFIRM_FIXED_RANGE_LABEL = 'Use displayed value';
 const INVALID_NUMBER_SETTING_LABEL = 'Enter a valid number or clear the field before saving.';
 
 const KEY_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
@@ -268,7 +271,7 @@ function generatedId(kind: string, owner: string, child = ''): string {
 }
 
 type BoundControl = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
-type BoundField = { label: HTMLLabelElement; feedback: HTMLElement };
+type BoundField = { label: HTMLLabelElement; feedback: HTMLElement; confirm?: HTMLButtonElement };
 
 export function renderPluginUi(
   root: HTMLElement,
@@ -300,6 +303,7 @@ export function renderPluginUi(
   function syncControl(control: BoundControl, bind: string, editable: boolean, field: BoundField, preserveValue = false): void {
     control.disabled = !editable;
     let message = editable ? null : context.unavailableSettingLabel ?? UNAVAILABLE_SETTING_LABEL;
+    let canConfirmFixedRange = false;
     if (!preserveValue || !editable || (control instanceof HTMLInputElement && control.type === 'range')) {
       const value = readPath(state, bind);
       if (control instanceof HTMLInputElement && control.type === 'checkbox') control.checked = value === true;
@@ -314,6 +318,8 @@ export function renderPluginUi(
           invalidRanges.add(control);
           control.setAttribute('aria-invalid', 'true');
           message = context.invalidRangeSettingLabel ?? INVALID_RANGE_SETTING_LABEL;
+          canConfirmFixedRange = Number(control.min) === Number(control.max)
+            && Number.isFinite(control.valueAsNumber) && !control.validity.stepMismatch;
         } else {
           invalidRanges.delete(control);
           control.removeAttribute('aria-invalid');
@@ -326,6 +332,26 @@ export function renderPluginUi(
       } else control.value = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
     }
     updateFieldFeedback(control, field, message);
+    if (canConfirmFixedRange && control instanceof HTMLInputElement) {
+      if (!field.confirm) {
+        const button = element('button', BUTTON_CLASSES, context.confirmFixedRangeLabel ?? CONFIRM_FIXED_RANGE_LABEL);
+        button.type = 'button';
+        button.setAttribute('aria-describedby', field.feedback.id);
+        button.addEventListener('click', () => {
+          // The user explicitly accepts the displayed value even though a
+          // fixed slider cannot produce a value-changing input event.
+          if (field.confirm === button && invalidRanges.has(control)) {
+            writeControl(control, bind, control.valueAsNumber);
+            control.focus();
+          }
+        });
+        field.confirm = button;
+        field.feedback.insertAdjacentElement('afterend', button);
+      }
+    } else if (field.confirm) {
+      field.confirm.remove();
+      delete field.confirm;
+    }
   }
 
   function syncAllControls(origin?: BoundControl, changedBind?: string): void {
@@ -448,11 +474,13 @@ export function renderPluginUi(
     switch (node.type) {
       case 'stack': {
         const container = element('section', STACK_CLASSES);
+        if (node.key) container.id = node.key;
         renderChildren(node.children, container);
         return container;
       }
       case 'card': {
         const container = element('section', CARD_CLASSES);
+        if (node.key) container.id = node.key;
         if (node.title) container.append(element('h2', HEADING_CLASSES, node.title));
         const body = element('div', STACK_CLASSES);
         renderChildren(node.children, body);
@@ -489,8 +517,11 @@ export function renderPluginUi(
         }
         return status;
       }
-      case 'separator':
-        return element('hr', SEPARATOR_CLASSES);
+      case 'separator': {
+        const separator = element('hr', SEPARATOR_CLASSES);
+        if (node.key) separator.id = node.key;
+        return separator;
+      }
       case 'input': {
         const input = element('input', INPUT_CLASSES);
         input.type = node.inputType ?? 'text';
@@ -559,6 +590,7 @@ export function renderPluginUi(
       }
       case 'tabs': {
         const container = element('section', TABS_CLASSES);
+        container.id = node.key;
         const list = element('div', TAB_LIST_CLASSES);
         list.setAttribute('role', 'tablist');
         const initial = (node.tabs.find(({ id }) => id === node.active) ?? node.tabs[0]!).id;

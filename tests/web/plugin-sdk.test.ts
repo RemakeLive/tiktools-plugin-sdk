@@ -253,3 +253,39 @@ test('the native library schema accepts exact versions but never ranges or tags'
     '', '^1.2.3', '~1.0', '1.2.*', '1.2', 'v1.2.3', 'next', '1.2.3\n', '1.2.3 test', '1.2.3+' + 'x'.repeat(59),
   ]) expect(accept(version), version).toBe(false);
 });
+
+test('package entries and changelogs follow the host relative-path rules', () => {
+  const schema = JSON.parse(readFileSync(join(import.meta.dir, '../../packages/plugin-sdk/plugin.schema.json'), 'utf8'));
+  const check = new Ajv2020({ strictRequired: false }).compile(schema);
+  const base = { schemaVersion: 3, id: 'acme.demo', name: 'Demo', version: '1.0.0' };
+  const process = { ...base, runtime: 'process' };
+  const declarative = { ...base, runtime: 'declarative' };
+  for (const entry of ['plugin', 'dist/plugin', 'dist\\plugin', './dist\\plugin', 'dist/./plugin', '..plugin']) {
+    expect(check({ ...process, entry }), entry).toBe(true);
+  }
+  for (const entry of ['.', '..', '../plugin', 'dist\\..\\plugin', '/plugin', '\\plugin', 'C:\\plugin', 'https://host/plugin', 'dist//plugin', 'dist/', 'dist/part\0name']) {
+    expect(check({ ...process, entry }), JSON.stringify(entry)).toBe(false);
+    expect(check({ ...declarative, entry }), JSON.stringify(entry)).toBe(false);
+  }
+  expect(check(process)).toBe(false);
+  expect(check({ ...process, entry: '' })).toBe(false);
+  expect(check(declarative)).toBe(true);
+  expect(check({ ...declarative, entry: '' })).toBe(true);
+  for (const changelog of ['CHANGELOG.md', 'notes/changes.MD', '.\\notes\\changes.Md']) {
+    expect(check({ ...declarative, changelog }), changelog).toBe(true);
+  }
+  for (const changelog of ['../CHANGELOG.md', 'notes/../changes.md', '/changes.md', 'C:\\changes.md', 'notes//changes.md', 'notes/changes.txt', 'notes/changes.md\n']) {
+    expect(check({ ...declarative, changelog }), JSON.stringify(changelog)).toBe(false);
+  }
+});
+
+test('translation locale names match the host lowercase ASCII rule', () => {
+  const schema = JSON.parse(readFileSync(join(import.meta.dir, '../../packages/plugin-sdk/plugin.schema.json'), 'utf8'));
+  const check = new Ajv2020({ strictRequired: false }).compile(schema);
+  const manifest = { schemaVersion: 3, id: 'acme.demo', name: 'Demo', version: '1.0.0', runtime: 'declarative' };
+  const acceptsLocale = (locale: string) => check({ ...manifest, translations: { [locale]: { 'acme.demo.title': 'Olá' } } });
+  for (const locale of ['en', 'pt-br', 'zh-hant', 'x1', 'a' + '1'.repeat(15)]) expect(acceptsLocale(locale), locale).toBe(true);
+  for (const locale of ['', 'a', 'pt-BR', 'PT', 'pt_br', '1pt', 'pü', 'en\n', 'a' + '1'.repeat(16)]) {
+    expect(acceptsLocale(locale), JSON.stringify(locale)).toBe(false);
+  }
+});

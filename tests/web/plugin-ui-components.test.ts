@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
 import { createApp, h, nextTick, ref } from 'vue';
+import { readFileSync } from 'node:fs';
 
 import { createElement, Fragment, jsx } from '../../packages/plugin-ui/src/jsx-runtime.ts';
 import { icon } from '../../packages/plugin-ui/src/icons.ts';
@@ -500,6 +501,93 @@ test('clearing a number saves null while a typed zero stays numeric across peers
     save.click();
     expect(saved).toEqual([{ count: null }, { count: 0 }]);
   } finally {
+    view.destroy();
+  }
+});
+
+test('keys are stable DOM anchors for card, stack, tabs and separator containers', async () => {
+  const root = fixture();
+  const view = renderPluginUi(root, { nodes: [
+    { type: 'stack', key: 'layout', children: [
+      { type: 'card', key: 'advanced', children: [{ type: 'separator', key: 'divider' }] },
+      { type: 'tabs', key: 'settings', tabs: [{ id: 'panel', label: 'Settings', children: [] }] },
+    ] },
+  ] }, { settings: {} });
+  try {
+    await Promise.resolve();
+    expect(query(root, '#layout > #advanced #divider').tagName).toBe('HR');
+    expect(query(root, '#layout > #settings > [role=tablist]').parentElement?.id).toBe('settings');
+    const ids = [...root.querySelectorAll('[id]')].map(({ id }) => id);
+    expect(new Set(ids).size).toBe(ids.length);
+  } finally {
+    view.destroy();
+  }
+});
+
+test('a fixed slider can explicitly commit its displayed value and recover other settings saves', async () => {
+  const root = fixture();
+  const saved: unknown[] = [];
+  const view = renderPluginUi(root, { nodes: [
+    { type: 'range', key: 'gain', bind: 'settings.gain', min: 5, max: 5, step: 0.25 },
+    { type: 'input', key: 'name', bind: 'settings.name' },
+    { type: 'button', key: 'save', action: { type: 'save-settings' } },
+  ] }, { settings: { gain: 4, name: 'initial' }, saveSettings: (values) => { saved.push(values); } });
+  const findConfirm = () => [...root.querySelectorAll('button')].find((button) => button.textContent === 'Use displayed value');
+  try {
+    const gain = query<HTMLInputElement>(root, '#gain');
+    const name = query<HTMLInputElement>(root, '#name');
+    const save = query<HTMLButtonElement>(root, '#save');
+    expect(gain.valueAsNumber).toBe(5);
+    expect(gain.getAttribute('aria-invalid')).toBe('true');
+    expect(view.state.gain).toBe(4);
+    expect(findConfirm()).toBeDefined();
+    expect(findConfirm()?.getAttribute('aria-describedby')).toBe(gain.getAttribute('aria-describedby'));
+
+    name.value = 'edited';
+    name.dispatchEvent(new Event('input'));
+    save.click();
+    expect(saved).toEqual([]);
+    findConfirm()?.click();
+    expect(gain.hasAttribute('aria-invalid')).toBe(false);
+    expect(findConfirm()).toBeUndefined();
+    save.click();
+    expect(saved).toEqual([{ gain: 5, name: 'edited' }]);
+    await Promise.resolve();
+
+    view.updateSettings({ gain: 6, name: 'imported' });
+    expect(findConfirm()).toBeDefined();
+    findConfirm()?.click();
+    save.click();
+    expect(saved.at(-1)).toEqual({ gain: 5, name: 'imported' });
+  } finally {
+    view.destroy();
+  }
+});
+
+test('the README tour prepare callbacks open the declared tab and modal', async () => {
+  const root = fixture();
+  const readme = readFileSync(new URL('../../packages/plugin-ui/README.md', import.meta.url), 'utf8');
+  const examples = [...readme.matchAll(/```ts\n([\s\S]*?)```/g)].map(([, body]) => body!);
+  const kit = examples.find((body) => body.includes('const view = renderPluginUi'));
+  const tour = examples.find((body) => body.includes('import { startTour }'));
+  expect(kit).toBeDefined();
+  expect(tour).toBeDefined();
+  // Execute the checked-in samples together. Capture the tour steps without
+  // scheduling animation; invoke the prepare callbacks exactly as written.
+  let steps: Array<{ prepare?: () => void }> = [];
+  const view = Function('renderPluginUi', 'app', 'settings', 'broker', 'startTour',
+    kit!.replace(/^import .*;\n/m, '') + tour!.replace(/^import .*;\n/m, '') + 'return view;',
+  )(renderPluginUi, root, {}, {}, (configured: typeof steps) => { steps = configured; }) as ReturnType<typeof renderPluginUi>;
+  const hash = window.location.hash;
+  try {
+    await Promise.resolve();
+    steps[0]?.prepare?.();
+    expect(query(root, '[role=tab]').getAttribute('aria-selected')).toBe('true');
+    expect(query<HTMLElement>(root, '[role=tabpanel]').hidden).toBe(false);
+    steps[2]?.prepare?.();
+    expect(query<HTMLDialogElement>(root, '#guide-modal').open).toBe(true);
+  } finally {
+    window.location.hash = hash;
     view.destroy();
   }
 });
