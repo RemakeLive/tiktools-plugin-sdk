@@ -34,6 +34,7 @@ type GuideGroup = {
   unsubscribe: Unsubscribe[];
   revision: number;
   collecting: boolean;
+  refreshQueued: boolean;
 };
 const MAX_FRAME_GUIDES = 16;
 const MAX_GUIDE_TITLE = 120;
@@ -67,7 +68,21 @@ function announceGroup(broker: GuideBroker, group: GuideGroup, initial?: Registe
           errors.push({ id: metadata.id, error });
         }
       }
-      if (group.revision !== revision) return;
+      if (group.revision !== revision) {
+        // A nested update has already published current membership. Refresh
+        // its localization once after this callback unwinds.
+        if (!group.refreshQueued && group.guides.size > 0) {
+          group.refreshQueued = true;
+          queueMicrotask(() => {
+            try {
+              if (group.guides.size > 0) announceGroup(broker, group);
+            } finally {
+              group.refreshQueued = false;
+            }
+          });
+        }
+        return;
+      }
       refreshed.push({ guide, metadata });
     }
   } finally {
@@ -129,7 +144,7 @@ export function registerPluginGuide(broker: GuideBroker, guide: PluginGuideDefin
   const initialMetadata = info(id, guide);
   const existingGroup = currentGroup();
   validateSpace(existingGroup);
-  const group: GuideGroup = existingGroup ?? { guides: new Map(), unsubscribe: [], revision: 0, collecting: false };
+  const group: GuideGroup = existingGroup ?? { guides: new Map(), unsubscribe: [], revision: 0, collecting: false, refreshQueued: false };
 
   function stop(): void {
     generation += 1;

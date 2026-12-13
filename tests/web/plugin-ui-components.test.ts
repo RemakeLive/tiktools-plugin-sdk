@@ -126,12 +126,13 @@ function mountTrim(initialStart: number, initialDuration: number, max: number) {
   const root = fixture();
   const start = ref(initialStart);
   const duration = ref(initialDuration);
+  const trackLength = ref(max);
   const values: Array<[string, number]> = [];
   const app = createApp({
     render: () => h(TrimSlider, {
       start: start.value,
       duration: duration.value,
-      max,
+      max: trackLength.value,
       'onUpdate:start': (value: number) => {
         values.push(['start', value]);
         start.value = value;
@@ -147,6 +148,7 @@ function mountTrim(initialStart: number, initialDuration: number, max: number) {
     app,
     start,
     duration,
+    trackLength,
     values,
     track: query<HTMLElement>(root, '.tk-trim__track'),
     startThumb: query<HTMLElement>(root, '.tk-trim__thumb--start'),
@@ -589,5 +591,60 @@ test('the README tour prepare callbacks open the declared tab and modal', async 
   } finally {
     window.location.hash = hash;
     view.destroy();
+  }
+});
+
+test('a fixed slider can commit an unset or null value without changing an existing valid setting', () => {
+  const root = fixture();
+  const view = renderPluginUi(root, { nodes: [
+    { type: 'range', key: 'gain', bind: 'settings.gain', min: 5, max: 5, step: 0.25 },
+  ] }, { settings: {} });
+  const confirm = () => root.querySelector<HTMLButtonElement>('button');
+  try {
+    const slider = query<HTMLInputElement>(root, '#gain');
+    expect(slider.valueAsNumber).toBe(5);
+    expect(view.state).toEqual({});
+    expect(confirm()?.textContent).toBe('Use displayed value');
+    confirm()?.click();
+    expect(view.state.gain).toBe(5);
+    expect(confirm()).toBeNull();
+
+    view.updateSettings({ gain: null });
+    expect(view.state.gain).toBeNull();
+    expect(confirm()?.textContent).toBe('Use displayed value');
+    confirm()?.click();
+    expect(view.state.gain).toBe(5);
+    expect(confirm()).toBeNull();
+
+    view.updateSettings({ gain: 5 });
+    expect(confirm()).toBeNull();
+  } finally {
+    view.destroy();
+  }
+});
+
+test('trim controls wait for a finite track length and recover without emitting non-finite values', async () => {
+  const trim = mountTrim(Number.NaN, Number.NaN, Number.NaN);
+  try {
+    expect(trim.startThumb.getAttribute('aria-disabled')).toBe('true');
+    expect(trim.endThumb.getAttribute('aria-valuenow')).toBe('0');
+    press(trim.endThumb, 'End');
+    pointer(trim.track, 'pointerdown', 1, 25);
+    expect(trim.values).toEqual([]);
+
+    trim.trackLength.value = 5.25;
+    await nextTick();
+    expect(trim.startThumb.getAttribute('aria-disabled')).toBe('false');
+    expect(trim.endThumb.getAttribute('aria-valuenow')).toBe('0');
+    press(trim.endThumb, 'End');
+    expect(trim.values).toEqual([['start', 0], ['duration', 5.25]]);
+
+    trim.trackLength.value = Number.POSITIVE_INFINITY;
+    await nextTick();
+    press(trim.endThumb, 'ArrowLeft');
+    expect(trim.values).toHaveLength(2);
+    expect(trim.endThumb.getAttribute('aria-valuenow')).toBe('0');
+  } finally {
+    trim.app.unmount();
   }
 });

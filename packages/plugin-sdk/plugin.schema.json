@@ -4,6 +4,12 @@
   "type": "object",
   "required": ["schemaVersion", "id", "name", "version", "runtime"],
   "$defs": {
+    "nativePackageName": {
+      "description": "Bare plugin package name; scoped names carry one slash. The host also limits the UTF-8 encoding to 256 bytes.",
+      "type": "string",
+      "maxLength": 256,
+      "pattern": "^(?![./#])(?:@[^/\\\\:\\u0000\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+/(?!\\.{1,2}(?:/|(?![\\s\\S])))[^/\\\\:\\u0000\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+|(?!@)(?!\\.{1,2}(?:/|(?![\\s\\S])))[^/\\\\:\\u0000\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+)(?![\\s\\S])"
+    },
     "packageRelativePath": {
       "type": "string",
       "pattern": "^(?!\\.(?![\\s\\S]))(?![\\s\\S]*:[/\\\\])(?:(?!\\.\\.(?:[/\\\\]|(?![\\s\\S])))[^/\\\\\\u0000]+[/\\\\])*(?!\\.\\.(?![\\s\\S]))[^/\\\\\\u0000]+(?![\\s\\S])"
@@ -17,6 +23,15 @@
     "required": ["entry"],
     "properties": { "entry": { "type": "string", "minLength": 1 } }
   },
+  "allOf": [{
+    "if": { "required": ["runtime"], "properties": { "runtime": { "not": { "const": "napi-vm" } } } },
+    "then": {
+      "properties": {
+        "nativeAddons": { "type": "array", "maxItems": 0 },
+        "nativeLibs": { "type": "array", "maxItems": 0 }
+      }
+    }
+  }],
   "properties": {
     "$schema": { "type": "string" },
     "schemaVersion": { "enum": [2, 3] },
@@ -141,7 +156,7 @@
         "type": "object",
         "required": ["package", "root"],
         "properties": {
-          "package": { "type": "string" },
+          "package": { "$ref": "#/$defs/nativePackageName" },
           "root": { "type": "string" }
         }
       }
@@ -153,7 +168,7 @@
         "type": "object",
         "required": ["package", "version"],
         "properties": {
-          "package": { "type": "string" },
+          "package": { "$ref": "#/$defs/nativePackageName" },
           "version": {
             "description": "Exact native-library artifact version, not a range.",
             "type": "string",

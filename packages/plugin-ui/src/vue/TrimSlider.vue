@@ -22,15 +22,19 @@ const MIN_SELECTION_SECONDS = 2;
 const MAX_SELECTION_SECONDS = 30;
 const STEP_SECONDS = 0.1;
 const PAGE_SECONDS = 1;
+const DEFAULT_TRACK_SECONDS = 30;
 
-const limit = computed(() => Math.max(0, props.max ?? 30));
+const trackLength = computed(() => props.max ?? DEFAULT_TRACK_SECONDS);
+const limit = computed(() => Number.isFinite(trackLength.value) ? Math.max(0, trackLength.value) : 0);
+const canEdit = computed(() => limit.value > 0);
 const minimumSelection = computed(() => Math.min(MIN_SELECTION_SECONDS, limit.value));
 const track = ref<HTMLElement | null>(null);
 const startTime = computed(() => clamp(props.start, 0, limit.value));
 const end = computed(() => {
   const start = startTime.value;
   const maxEnd = Math.min(limit.value, start + MAX_SELECTION_SECONDS);
-  return Math.min(maxEnd, start + Math.max(0, props.duration));
+  const duration = Number.isFinite(props.duration) ? Math.max(0, props.duration) : 0;
+  return Math.min(maxEnd, start + duration);
 });
 const selectionDuration = computed(() => Math.max(0, end.value - startTime.value));
 const startPercent = computed(() => limit.value > 0 ? (startTime.value / limit.value) * 100 : 0);
@@ -59,6 +63,7 @@ function stepInside(value: number, min: number, max: number): number {
 
 type Thumb = 'start' | 'end';
 function updateThumb(thumb: Thumb, value: number): void {
+  if (!canEdit.value) return;
   const nextStart = thumb === 'start' ? stepInside(value, minStart.value, maxStart.value) : startTime.value;
   const nextEnd = thumb === 'end' ? stepInside(value, minEnd.value, maxEnd.value) : end.value;
   const remaining = Math.max(0, limit.value - nextStart);
@@ -102,7 +107,7 @@ function finishPointer(event: PointerEvent): void {
 onBeforeUnmount(endDrag);
 
 function beginDrag(thumb: Thumb, event: PointerEvent, moveImmediately: boolean): void {
-  if (event.button !== 0 || drag) return;
+  if (!canEdit.value || event.button !== 0 || drag) return;
   event.preventDefault();
   const target = event.currentTarget;
   const rect = !moveImmediately && target instanceof HTMLElement ? target.getBoundingClientRect() : null;
@@ -135,6 +140,7 @@ function keyValue(current: number, event: KeyboardEvent): number | null {
 }
 
 function onThumbKeydown(thumb: Thumb, event: KeyboardEvent): void {
+  if (!canEdit.value) return;
   const current = thumb === 'start' ? startTime.value : end.value;
   const value = keyValue(current, event);
   if (value === null) return;
@@ -156,6 +162,7 @@ function onThumbKeydown(thumb: Thumb, event: KeyboardEvent): void {
         class="tk-trim__thumb tk-trim__thumb--start absolute top-[12px] z-[2] h-4 w-4 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-2 border-solid border-[var(--tk-accent)] bg-[var(--tk-text)] p-0 active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(color:--tk-accent)"
         :style="{ left: `${startPercent}%` }"
         role="slider"
+        :aria-disabled="!canEdit"
         aria-label="trim start"
         :aria-valuemin="minStart"
         :aria-valuemax="maxStart"
@@ -169,6 +176,7 @@ function onThumbKeydown(thumb: Thumb, event: KeyboardEvent): void {
         class="tk-trim__thumb tk-trim__thumb--end absolute top-[12px] z-[3] h-4 w-4 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-2 border-solid border-[var(--tk-accent)] bg-[var(--tk-text)] p-0 active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(color:--tk-accent)"
         :style="{ left: `${endPercent}%` }"
         role="slider"
+        :aria-disabled="!canEdit"
         aria-label="trim end"
         :aria-valuemin="minEnd"
         :aria-valuemax="maxEnd"

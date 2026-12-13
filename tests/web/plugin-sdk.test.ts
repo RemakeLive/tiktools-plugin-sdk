@@ -13,6 +13,8 @@ import {
   MAX_POLL_EVENTS,
   pollResult,
   type PluginCall,
+  type PluginCallResult,
+  type AudioPlayIntent,
   type EventEnrichmentResult,
 } from '../../packages/plugin-sdk/src/plugin.ts';
 
@@ -291,4 +293,39 @@ test('translation locale names match the host lowercase ASCII rule', () => {
   for (const locale of ['', 'a', 'pt-BR', 'PT', 'pt_br', '1pt', 'pü', 'en\n', 'a' + '1'.repeat(16)]) {
     expect(acceptsLocale(locale), JSON.stringify(locale)).toBe(false);
   }
+});
+
+test('only napi-vm manifests may declare a nonempty native add-on or library list', () => {
+  const schema = JSON.parse(readFileSync(join(import.meta.dir, '../../packages/plugin-sdk/plugin.schema.json'), 'utf8'));
+  const check = new Ajv2020({ strictRequired: false }).compile(schema);
+  const base = { schemaVersion: 3, id: 'acme.demo', name: 'Demo', version: '1.0.0', entry: 'dist/plugin' };
+  for (const runtime of ['process', 'declarative', 'native', 'wasm', 'napi-vm']) {
+    const manifest = { ...base, runtime };
+    expect(check({ ...manifest, nativeAddons: [], nativeLibs: [] }), runtime).toBe(true);
+    expect(check({ ...manifest, nativeAddons: [{ package: 'fixture-pkg', root: 'native/fixture' }] }), runtime).toBe(runtime === 'napi-vm');
+    expect(check({ ...manifest, nativeLibs: [{ package: 'fixture-pkg', version: '1.2.3' }] }), runtime).toBe(runtime === 'napi-vm');
+  }
+});
+
+test('the editor rejects non-package native specifiers in both declarations', () => {
+  const schema = JSON.parse(readFileSync(join(import.meta.dir, '../../packages/plugin-sdk/plugin.schema.json'), 'utf8'));
+  const check = new Ajv2020({ strictRequired: false }).compile(schema);
+  const manifest = { schemaVersion: 3, id: 'acme.demo', name: 'Demo', version: '1.0.0', runtime: 'napi-vm', entry: 'dist/plugin' };
+  const accept = (name: string, expected: boolean) => {
+    expect(check({ ...manifest, nativeAddons: [{ package: name, root: 'native/pkg' }] }), JSON.stringify(name)).toBe(expected);
+    expect(check({ ...manifest, nativeLibs: [{ package: name, version: '1.2.3' }] }), JSON.stringify(name)).toBe(expected);
+  };
+  for (const name of ['fixture-pkg', '@scope/pkg', '@scope/pkg-name', 'a'.repeat(256)]) accept(name, true);
+  for (const name of ['', '@', '@/pkg', '@scope/', 'pkg/module', '@scope/pkg/module', '@scope/..', './pkg', '#alias',
+    '/pkg', 'scope\\pkg', 'pkg:name', 'p kg', 'p\u0085kg', 'p\0kg', 'pkg\n', 'a'.repeat(257)]) accept(name, false);
+});
+
+test('explicit helper arguments take precedence even when typed options carry those fields', () => {
+  const priorResult: PluginCallResult = { summary: 'old', logs: ['ok'] };
+  const priorAudio: AudioPlayIntent = { fileRef: { path: '/old.wav' }, volume: 0.5, overlap: 'restart' };
+  expect(actionResult('new', priorResult)).toEqual({ summary: 'new', logs: ['ok'] });
+  expect(audioPlay('/new.wav', priorAudio)).toEqual({
+    type: 'audio-play',
+    data: { fileRef: { path: '/new.wav' }, volume: 0.5, overlap: 'restart' },
+  });
 });

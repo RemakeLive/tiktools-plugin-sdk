@@ -121,7 +121,7 @@ export function definePlugin(plugin: TikToolsPlugin): TikToolsPlugin {
 }
 
 export function actionResult(summary: string, extras: Omit<PluginCallResult, 'summary'> = {}): PluginCallResult {
-  return { summary, ...extras };
+  return { ...extras, summary };
 }
 
 export function emit(eventType: string, data: JsonValue = {}): HostIntent {
@@ -129,7 +129,7 @@ export function emit(eventType: string, data: JsonValue = {}): HostIntent {
 }
 
 export function audioPlay(path: string, options: Omit<AudioPlayIntent, 'fileRef'> = {}): HostIntent {
-  return { type: 'audio-play', data: { fileRef: { path }, ...options } };
+  return { type: 'audio-play', data: { ...options, fileRef: { path } } };
 }
 
 export function pollResult(events: PluginEvent[], logs: string[] = []): PluginCallResult {

@@ -314,12 +314,13 @@ export function renderPluginUi(
         const invalid = editable && value != null && (
           typeof value !== 'number' || value !== control.valueAsNumber || control.validity.stepMismatch
         );
+        canConfirmFixedRange = editable && (invalid || value == null)
+          && Number(control.min) === Number(control.max)
+          && Number.isFinite(control.valueAsNumber) && !control.validity.stepMismatch;
         if (invalid) {
           invalidRanges.add(control);
           control.setAttribute('aria-invalid', 'true');
           message = context.invalidRangeSettingLabel ?? INVALID_RANGE_SETTING_LABEL;
-          canConfirmFixedRange = Number(control.min) === Number(control.max)
-            && Number.isFinite(control.valueAsNumber) && !control.validity.stepMismatch;
         } else {
           invalidRanges.delete(control);
           control.removeAttribute('aria-invalid');
@@ -336,18 +337,19 @@ export function renderPluginUi(
       if (!field.confirm) {
         const button = element('button', BUTTON_CLASSES, context.confirmFixedRangeLabel ?? CONFIRM_FIXED_RANGE_LABEL);
         button.type = 'button';
-        button.setAttribute('aria-describedby', field.feedback.id);
         button.addEventListener('click', () => {
           // The user explicitly accepts the displayed value even though a
           // fixed slider cannot produce a value-changing input event.
-          if (field.confirm === button && invalidRanges.has(control)) {
+          if (field.confirm === button && !control.disabled) {
             writeControl(control, bind, control.valueAsNumber);
             control.focus();
           }
         });
         field.confirm = button;
-        field.feedback.insertAdjacentElement('afterend', button);
+        (field.feedback.parentElement ? field.feedback : field.label).insertAdjacentElement('afterend', button);
       }
+      if (message === null) field.confirm.removeAttribute('aria-describedby');
+      else field.confirm.setAttribute('aria-describedby', field.feedback.id);
     } else if (field.confirm) {
       field.confirm.remove();
       delete field.confirm;

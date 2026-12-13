@@ -115,8 +115,8 @@ option stays unset. A control whose settings path cannot be edited is disabled
 and explains why; apps may localize that description with
 `unavailableSettingLabel` in the kit context. A saved range value the browser
 cannot represent is shown as invalid and blocks saving until the range is
-corrected. If the slider has only one possible value, use the displayed
-**Use displayed value** button to confirm it. Provide
+corrected. If the slider has only one possible value and it is invalid or
+unset, use **Use displayed value** to write it explicitly. Provide
 `invalidRangeSettingLabel` and `confirmFixedRangeLabel` to localize these labels. A
 cleared number is saved as `null`, not zero.
 

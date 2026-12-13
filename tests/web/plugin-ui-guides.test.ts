@@ -148,7 +148,7 @@ test('a seventeenth guide leaves the accepted catalog intact and does not consum
 
 function catalogFixture() {
   const announcements: Array<Array<{ id: string; title: string }>> = [];
-  const callbacks: { tour?: (id: string) => void } = {};
+  const callbacks: { tour?: (id: string) => void; locale?: (locale: string) => void } = {};
   const broker = {
     announceGuides(guides: Array<{ id: string; title: string }>) {
       announcements.push(guides.map(({ id, title }) => ({ id, title })));
@@ -157,7 +157,10 @@ function catalogFixture() {
       callbacks.tour = tour;
       return () => { delete callbacks.tour; };
     },
-    watchLocale: () => () => undefined,
+    watchLocale(locale: (locale: string) => void) {
+      callbacks.locale = locale;
+      return () => { delete callbacks.locale; };
+    },
   };
   return { announcements, callbacks, broker };
 }
@@ -235,4 +238,30 @@ test('removing a guide still withdraws it when a surviving metadata callback fai
     a.dispose();
     b.dispose();
   }
+});
+
+test('locale refresh retries once after a guide removal and publishes the survivor in the new language', async () => {
+  const { announcements, callbacks, broker } = catalogFixture();
+  let other: PluginGuideHandle | undefined;
+  let retire = false;
+  let calls = 0;
+  const survivor = {
+    id: 'guide-a', title: 'English', description: '', labels,
+    steps: () => {
+      calls += 1;
+      if (retire) other?.dispose();
+      return [];
+    },
+  };
+  const a = registerPluginGuide(broker, survivor);
+  other = registerPluginGuide(broker, { id: 'guide-b', title: 'Other', description: '', labels, steps: () => [] });
+  const prior = calls;
+  survivor.title = 'Español';
+  retire = true;
+  callbacks.locale?.('es');
+  expect(announcements.at(-1)).toEqual([{ id: 'guide-a', title: 'English' }]);
+  await Promise.resolve();
+  expect(announcements.at(-1)).toEqual([{ id: 'guide-a', title: 'Español' }]);
+  expect(calls - prior).toBe(2);
+  a.dispose();
 });

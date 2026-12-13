@@ -928,3 +928,36 @@ test('an unanswered announcement does not block the latest withdrawal', async ()
     time.restore();
   }
 });
+
+test('retiring a locale watcher cannot cancel the retry owed to a retained listener', () => {
+  const host = iframeFixture();
+  const broker = createBrokerClient();
+  const stopWatch = broker.watchLocale(() => undefined);
+  const received: unknown[] = [];
+  const stopListener = broker.subscribe('host.locale', (value) => received.push(value));
+  host.respond('events.subscribe', null, false, 'plugin broker admission full');
+  expect(subscribeMethods(host)).toEqual(['events.subscribe']);
+  stopWatch();
+  expect(subscribeMethods(host)).toEqual(['events.subscribe', 'events.subscribe']);
+  host.respond('events.subscribe', true);
+  host.event('host.locale', 'es');
+  expect(received).toEqual(['es']);
+  stopListener();
+  host.respond('events.unsubscribe', true);
+  broker.dispose();
+});
+
+test('retiring a broker during settings serialization sends no settings request', async () => {
+  const host = iframeFixture();
+  const broker = createBrokerClient();
+  const call = broker.setSettings({
+    toJSON() {
+      broker.dispose();
+      return { theme: 'dark' };
+    },
+  });
+  const result = call.then(() => 'unexpected success', (error: Error) => error.message);
+  if (host.requests.length) host.respond('settings.set', {}, true);
+  await expect(Promise.race([result, Bun.sleep(5).then(() => 'still pending')])).resolves.toBe('broker disposed');
+  expect(host.requests).toEqual([]);
+});
