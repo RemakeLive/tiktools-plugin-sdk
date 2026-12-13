@@ -8,7 +8,7 @@ The pilot covers authoring and pack/stage only. Installing packages, interpretin
 
 Once the workflow is on the default branch, run **Standalone toolchain pilot** manually from Actions. Opening or updating a pull request does not start it. The Linux x86-64 and native Windows x64 jobs are capped at 10 minutes each and upload two JSON evidence files per target, not binaries. The host checkout happens only after the package is created.
 
-For a local rerun, the workflow pins a [standalone toolchain snapshot](https://github.com/RemakeLive/tiktools-plugin-sdk/tree/681c3da3503bd5e654d4a6e2fd2ab3383308ee14), [catalog revision](https://github.com/nglmercer/plugins-example-tiktools/tree/bad5d81bb9eb756cec2a19b5a74ab2dbadb22cd3), and [host revision](https://github.com/RemakeLive/TikTools-app/tree/21ec46233aaf82631f0620490907173e7e293542). Check out those three commits separately, install Rust 1.100.1 and Python 3.9+, and use the commands below. On Windows, open Git Bash from the MSVC x64 Developer Command Prompt and choose a short build path. The script selects the absolute MSVC linker instead of Git Bash’s `link.exe`. Use a new output directory on each invocation.
+For a local rerun, the workflow pins a [standalone toolchain snapshot](https://github.com/RemakeLive/tiktools-plugin-sdk/tree/681c3da3503bd5e654d4a6e2fd2ab3383308ee14), [catalog revision](https://github.com/nglmercer/plugins-example-tiktools/tree/bad5d81bb9eb756cec2a19b5a74ab2dbadb22cd3), and [host revision](https://github.com/RemakeLive/TikTools-app/tree/21ec46233aaf82631f0620490907173e7e293542). Check out those three commits separately. Use an x64 Linux or native x64 Windows host with Rust 1.100.1, Node.js and a native Python 3.9+ interpreter. The pilot builds for the host, not a cross-compilation target. On Windows, open Git Bash from the MSVC x64 Developer Command Prompt and choose a short build path. The script selects the absolute MSVC linker instead of Git Bash’s `link.exe`. Use a new output directory on each invocation.
 
 Place the checkouts side by side. `pilot-verification` is the checkout containing this guide and the verification scripts; it is separate from the pinned toolchain checkout.
 
@@ -25,20 +25,27 @@ Run the commands below from `pilot-workspace/pilot-verification`.
 ```bash
 set -eu
 python_cmd=
+python_platform=
 for candidate in python3 python; do
-  if command -v "$candidate" >/dev/null 2>&1 &&
-     "$candidate" -c 'import sys; sys.exit(sys.version_info < (3, 9))'; then
+  command -v "$candidate" >/dev/null 2>&1 || continue
+  if python_platform=$("$candidate" -c 'import platform, sys
+if (sys.version_info < (3, 9)
+    or sys.platform not in ("linux", "win32")
+    or platform.machine().lower() not in ("x86_64", "amd64")):
+    sys.exit(1)
+print(sys.platform)' 2>/dev/null); then
     python_cmd=$candidate
     break
   fi
 done
 if [ -z "$python_cmd" ]; then
-  echo 'Python 3.9 or newer is required.' >&2
+  echo 'A native Python 3.9+ interpreter on x64 Linux or x64 Windows is required.' >&2
   exit 1
 fi
-case "$("$python_cmd" -c 'import sys; print(sys.platform)')" in
+case "$python_platform" in
   linux)
     target=linux-x64-gnu
+    rust_host=x86_64-unknown-linux-gnu
     suffix=
     ;;
   win32)
@@ -47,9 +54,15 @@ case "$("$python_cmd" -c 'import sys; print(sys.platform)')" in
     test -f "$linker" || { echo "MSVC linker not found at $linker" >&2; exit 1; }
     export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER="$(cygpath -w "$linker")"
     target=win32-x64-msvc
+    rust_host=x86_64-pc-windows-msvc
     suffix=.exe
     ;;
   *) echo 'Supported pilot platforms: Linux and native Windows.' >&2; exit 1 ;;
+esac
+rust_info=$(rustc +1.100.1 -vV)
+case "$rust_info" in
+  *"host: $rust_host"*) ;;
+  *) echo "Rust 1.100.1 must use the $rust_host host toolchain." >&2; exit 1 ;;
 esac
 workspace=$(mktemp -d "${TMPDIR:-/tmp}/tt-pilot.XXXXXX")
 output="$workspace/output" # package.py creates this child directory
