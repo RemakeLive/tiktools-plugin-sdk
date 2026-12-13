@@ -63,11 +63,53 @@
     "pages": { "type": "array", "items": { "type": "object" } },
     "ui": {
       "type": "object",
+      "required": ["pages"],
       "properties": {
         "apiVersion": { "const": 1 },
         "mode": { "enum": ["declarative", "webview"] },
-        "entry": { "type": "string", "pattern": "^ui/.+\\.html$" },
-        "pages": { "type": "array", "items": { "type": "object" } }
+        "entry": { "type": ["string", "null"] },
+        "pages": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "required": ["id", "title"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z][a-z0-9._-]{1,127}$" },
+              "title": {
+                "type": "object",
+                "required": ["default"],
+                "properties": {
+                  "default": { "type": "string", "maxLength": 1024, "pattern": "\\S" },
+                  "i18key": { "type": "string", "maxLength": 256 }
+                }
+              },
+              "body": { "type": ["object", "null"] }
+            }
+          }
+        }
+      },
+      "if": { "required": ["mode"], "properties": { "mode": { "const": "webview" } } },
+      "then": {
+        "required": ["entry"],
+        "properties": {
+          "entry": {
+            "type": "string",
+            "maxLength": 256,
+            "pattern": "^ui/(?!.*:/)(?:(?!\\.\\./)[^/\\\\\\u0000]+/)*[^/\\\\\\u0000]*\\.html$"
+          },
+          "pages": { "type": "array", "items": { "type": "object", "properties": { "body": { "type": "null" } } } }
+        }
+      },
+      "else": {
+        "properties": {
+          "entry": { "type": "null" },
+          "pages": {
+            "type": "array",
+            "items": { "type": "object", "required": ["body"], "properties": { "body": { "type": "object" } } }
+          }
+        }
       }
     },
     "nativeAddons": {
@@ -92,12 +134,16 @@
           "package": { "type": "string" },
           "version": { "type": "string" },
           "provider": { "enum": ["npm", "github"] },
-          "repo": { "type": "string" },
-          "tag": { "type": "string" },
-          "binary": { "type": "string" }
-        }
+          "repo": { "type": "string", "maxLength": 256, "pattern": "^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$" },
+          "tag": { "type": "string", "maxLength": 128, "pattern": "^[A-Za-z0-9._+-]+$" },
+          "binary": { "type": "string", "maxLength": 128, "pattern": "^[A-Za-z0-9._-]+$" }
+        },
+        "if": { "required": ["provider"], "properties": { "provider": { "const": "github" } } },
+        "then": { "required": ["repo", "tag", "binary"] },
+        "else": { "properties": { "repo": false, "tag": false, "binary": false } }
       }
     },
+
     "publisher": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,37}[a-z0-9]$" },
     "authors": {
       "type": "array",

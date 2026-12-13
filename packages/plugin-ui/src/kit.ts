@@ -68,6 +68,8 @@ export interface PluginKitActionOutcome {
 
 export interface PluginUiKitContext {
   settings: PluginKitSettings;
+  /** Optional localized description for a setting that cannot be edited. */
+  unavailableSettingLabel?: string;
   saveSettings?: (values: PluginKitSettings) => void | Promise<unknown>;
   /** A failed outcome is shown like a rejected callback; void is success. */
   executeAction?: (
@@ -201,28 +203,38 @@ function pathSegments(binding: string): string[] {
   return segments;
 }
 
-function writePath(target: PluginKitSettings, binding: string, value: unknown): boolean {
+type SettingsDestination =
+  | { array: false; container: PluginKitSettings; key: string; tail: string[] }
+  | { array: true; container: unknown[]; key: number; tail: string[] };
+
+function resolveDestination(target: PluginKitSettings, binding: string): SettingsDestination | undefined {
   const segments = pathSegments(binding);
   let current: PluginKitSettings | unknown[] = target;
   for (const [depth, segment] of segments.entries()) {
     const leaf = depth === segments.length - 1;
     const index = Array.isArray(current) ? arrayIndex(current, segment) : undefined;
-    if (Array.isArray(current) && index === undefined) return false;
+    if (Array.isArray(current) && index === undefined) return undefined;
     const existing = readSetting(current, segment);
     if (!leaf && isSettingsContainer(existing)) {
       current = existing;
       continue;
     }
-    // Build an absent branch off to the side. Never replace an existing
-    // primitive or array shape merely because a binding cannot traverse it.
-    if (!leaf && existing !== undefined) return false;
-    const replacement = leaf ? value : segments.slice(depth + 1)
-      .reduceRight<unknown>((nested, key) => ({ [key]: nested }), value);
-    if (Array.isArray(current) && index !== undefined) current[index] = replacement;
-    else if (objectRecord(current)) current[segment] = replacement;
-    return true;
+    // An absent object branch can be created; existing values and array
+    // shapes cannot be replaced just to traverse a binding.
+    if (!leaf && existing !== undefined) return undefined;
+    const tail = segments.slice(depth + 1);
+    if (Array.isArray(current)) return { array: true, container: current, key: index!, tail };
+    return { array: false, container: current, key: segment, tail };
   }
-  return false;
+}
+
+function writePath(target: PluginKitSettings, binding: string, value: unknown): boolean {
+  const destination = resolveDestination(target, binding);
+  if (!destination) return false;
+  const replacement = destination.tail.reduceRight<unknown>((nested, key) => ({ [key]: nested }), value);
+  if (destination.array) destination.container[destination.key] = replacement;
+  else destination.container[destination.key] = replacement;
+  return true;
 }
 
 function element<K extends keyof HTMLElementTagNameMap>(
@@ -251,6 +263,7 @@ function generatedId(kind: string, owner: string, child = ''): string {
 }
 
 type BoundControl = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+type BoundField = { label: HTMLLabelElement; feedback: HTMLElement };
 
 export function renderPluginUi(
   root: HTMLElement,
@@ -264,46 +277,46 @@ export function renderPluginUi(
   const texts = new Map<string, HTMLElement>();
   const tabs = new Map<string, { active: string; initial: string; buttons: Map<string, HTMLButtonElement>; panels: Map<string, HTMLElement>; hash: boolean }>();
   const modals = new Map<string, HTMLDialogElement>();
-  const boundControls = new Map<string, Set<BoundControl>>();
-  const resetSelects = new WeakSet<HTMLSelectElement>();
+  const boundControls = new Map<string, Map<BoundControl, BoundField>>();
 
-  function syncControl(control: BoundControl, bind: string): void {
+  function syncControl(control: BoundControl, bind: string, editable: boolean, { label, feedback }: BoundField, preserveValue = false): void {
+    control.disabled = !editable;
+    feedback.hidden = editable;
+    if (editable) {
+      control.removeAttribute('aria-describedby');
+    } else {
+      if (!feedback.parentElement) label.insertAdjacentElement('afterend', feedback);
+      control.setAttribute('aria-describedby', feedback.id);
+    }
+    if (preserveValue && editable) return;
+
     const value = readPath(state, bind);
     if (control instanceof HTMLInputElement && control.type === 'checkbox') control.checked = value === true;
     else if (control instanceof HTMLInputElement && control.type === 'range') control.value = String(typeof value === 'number' ? value : control.min);
     else if (control instanceof HTMLSelectElement) {
       const selectValue = typeof value === 'string' || typeof value === 'number' ? String(value) : undefined;
-      // Keep a missing value visibly unset so selecting the first real option
-      // always dispatches a change, without silently adding a setting.
-      const options = Array.from(control.options);
-      const index = options.findIndex((option, index) => index > 0 && option.value === selectValue);
-      if (index >= 0) {
-        resetSelects.delete(control);
-        control.selectedIndex = index;
-      } else if (value === undefined && !resetSelects.has(control)) {
-        // Preserve the original initial display for unconfigured controls.
-        const fallback = options.findIndex((option) => !option.disabled);
-        control.selectedIndex = Math.max(0, fallback);
-      } else {
-        control.selectedIndex = 0;
-      }
+      // A missing or unlisted value is visibly unset until the user selects a value.
+      const index = Array.from(control.options).findIndex((option, index) => index > 0 && option.value === selectValue);
+      control.selectedIndex = index < 0 ? 0 : index;
     } else control.value = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
   }
 
-  function syncAllControls(): void {
+  function syncAllControls(origin?: BoundControl, changedBind?: string): void {
     for (const [bind, controls] of boundControls) {
-      for (const control of controls) syncControl(control, bind);
+      // A change can only affect the value or writability of bindings on
+      // the same path, its ancestors, or its descendants.
+      if (changedBind && bind !== changedBind && !bind.startsWith(`${changedBind}.`) && !changedBind.startsWith(`${bind}.`)) continue;
+      const editable = resolveDestination(state, bind) !== undefined;
+      for (const [control, feedback] of controls) syncControl(control, bind, editable, feedback, control === origin);
     }
   }
 
   function writeControl(control: BoundControl, bind: string, value: PluginKitValue): void {
     if (!writePath(state, bind, value)) {
-      syncControl(control, bind);
+      syncAllControls(undefined, bind);
       return;
     }
-    for (const peer of boundControls.get(bind) ?? []) {
-      if (peer !== control) syncControl(peer, bind);
-    }
+    syncAllControls(control, bind);
   }
 
   function showTab(tabsKey: string, tabId: string, updateHash = true): void {
@@ -378,8 +391,11 @@ export function renderPluginUi(
     const caption = element('span', FIELD_LABEL_CLASSES, node.label ?? node.title ?? node.key);
     control.id = controlId(node.key);
     control.dataset.pluginUiBind = node.bind;
-    const controls = boundControls.get(node.bind) ?? new Set<BoundControl>();
-    controls.add(control);
+    const controls = boundControls.get(node.bind) ?? new Map<BoundControl, BoundField>();
+    const feedback = element('span', MUTED_TEXT_CLASSES, context.unavailableSettingLabel ?? 'This setting is unavailable for the current configuration.');
+    feedback.id = generatedId('setting-unavailable', node.key);
+    feedback.hidden = true;
+    controls.set(control, { label: wrapper, feedback });
     boundControls.set(node.bind, controls);
     if (checkbox) wrapper.append(control, caption);
     else wrapper.append(caption, control);
@@ -504,7 +520,7 @@ export function renderPluginUi(
         const container = element('section', TABS_CLASSES);
         const list = element('div', TAB_LIST_CLASSES);
         list.setAttribute('role', 'tablist');
-        const initial = node.active ?? node.tabs[0]?.id ?? '';
+        const initial = (node.tabs.find(({ id }) => id === node.active) ?? node.tabs[0]!).id;
         const entry = { active: initial, initial, buttons: new Map<string, HTMLButtonElement>(), panels: new Map<string, HTMLElement>(), hash: node.hash === true };
         tabs.set(node.key, entry);
         const panels = element('div', TABS_CLASSES);
@@ -571,13 +587,6 @@ export function renderPluginUi(
     state,
     updateSettings(settings) {
       const replacement = structuredClone(settings);
-      for (const [bind, controls] of boundControls) {
-        if (readPath(replacement, bind) !== undefined) continue;
-        if (readPath(state, bind) === undefined) continue;
-        for (const control of controls) {
-          if (control instanceof HTMLSelectElement) resetSelects.add(control);
-        }
-      }
       for (const key of Object.keys(state)) delete state[key];
       Object.assign(state, replacement);
       syncAllControls();

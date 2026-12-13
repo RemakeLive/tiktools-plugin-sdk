@@ -48,3 +48,73 @@ test('stopping preserves a replacement started by onFinish while disposal preven
   expect(handle.active()).toBe(false);
   expect(document.body.querySelectorAll('[role=dialog]')).toHaveLength(0);
 });
+
+const labels = { next: 'Next', back: 'Back', done: 'Done', skip: 'Skip' };
+
+test('the host receives the complete guide catalog and only one shared subscription', () => {
+  const announced: Array<{ id: string; title: string }[]> = [];
+  const started: string[] = [];
+  const hostListeners: { tour?: (id: string) => void; locale?: (locale: string) => void } = {};
+  let unsubscribed = 0;
+  const broker = {
+    announceGuides(guides: Array<{ id: string; title: string }>) {
+      announced.push(guides.map(({ id, title }) => ({ id, title })));
+    },
+    onTourStart(listener: (id: string) => void) {
+      expect(hostListeners.tour).toBeUndefined();
+      hostListeners.tour = listener;
+      return () => { delete hostListeners.tour; unsubscribed += 1; };
+    },
+    watchLocale(listener: (locale: string) => void) {
+      expect(hostListeners.locale).toBeUndefined();
+      hostListeners.locale = listener;
+      return () => { delete hostListeners.locale; unsubscribed += 1; };
+    },
+  };
+  const first = { id: 'first', title: 'First', description: 'First guide', labels, steps: () => [] };
+  const a = registerPluginGuide(broker, first);
+  const b = registerPluginGuide(broker, {
+    ...first, id: 'second', title: 'Second', beforeStart: () => started.push('second'),
+  });
+  expect(announced.at(-1)).toEqual([{ id: 'first', title: 'First' }, { id: 'second', title: 'Second' }]);
+  first.title = 'Primero';
+  hostListeners.locale?.('es');
+  expect(announced.at(-1)?.[0]?.title).toBe('Primero');
+  a.dispose();
+  expect(announced.at(-1)).toEqual([{ id: 'second', title: 'Second' }]);
+  expect(unsubscribed).toBe(0);
+  hostListeners.tour?.('first');
+  hostListeners.tour?.('second');
+  expect(started).toEqual(['second']);
+  b.dispose();
+  expect(announced.at(-1)).toEqual([]);
+  expect(unsubscribed).toBe(2);
+});
+
+test('a throwing cleanup does not leave a guide active or skip other callbacks', () => {
+  const target = document.createElement('button');
+  target.id = 'target';
+  document.body.append(target);
+  let stopped = 0;
+  let unsubscribed = 0;
+  const handle = registerPluginGuide({
+    announceGuides() {},
+    onTourStart: () => () => { throw new Error('host cleanup failed'); },
+    watchLocale: () => () => { unsubscribed += 1; },
+  }, {
+    id: 'demo',
+    title: 'Demo',
+    description: 'Guide lifecycle',
+    labels,
+    steps: () => [{ selector: '#target', title: 'Target', body: 'Start here' }],
+    options: { autoStart: false, onFinish: () => { stopped += 1; } },
+  });
+  handle.start();
+  expect(handle.active()).toBe(true);
+  expect(() => handle.dispose()).toThrow('host cleanup failed');
+  handle.dispose();
+  expect(unsubscribed).toBe(1);
+  expect(stopped).toBe(1);
+  expect(handle.active()).toBe(false);
+  expect(document.querySelector('[role=dialog]')).toBeNull();
+});

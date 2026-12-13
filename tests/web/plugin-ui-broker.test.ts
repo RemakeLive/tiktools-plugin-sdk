@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, expect, spyOn, test } from 'bun:test';
 
 import { createBrokerClient, PluginBroker } from '../../packages/plugin-ui/src/broker.ts';
 
@@ -282,12 +282,12 @@ function iframeFixture() {
   };
   return {
     requests,
-    respond(method: string, result: unknown, ok = true) {
+    respond(method: string, result: unknown, ok = true, error?: string) {
       const request = requests.find((entry) => entry.method === method && typeof entry.id === 'string' && !replied.has(entry.id));
       const id = request?.id;
       if (typeof id !== 'string') throw new Error(`No request for ${method}`);
       replied.add(id);
-      dispatch({ id, result, ok });
+      dispatch({ id, result, ok, error });
     },
     event: (event: string, data: unknown) => dispatch({ event, data }),
   };
@@ -375,6 +375,35 @@ test('pending subscribe acknowledgments are cleaned up after the last client dis
   host.respond('events.subscribe', true);
   expect(subscribeMethods(host)).toEqual(['events.subscribe', 'events.unsubscribe']);
   host.respond('events.unsubscribe', true);
+});
+
+test('a retired topic is released even when its subscribe acknowledgment is late', () => {
+  const host = iframeFixture();
+  const broker = createBrokerClient();
+  const normalSetTimeout = globalThis.setTimeout;
+  let expire: (() => void) | undefined;
+  const timer = spyOn(globalThis, 'setTimeout');
+  timer.mockImplementation(((callback: () => void, delay?: number) => {
+    if (delay === 31_000 && !expire) {
+      expire = callback;
+      return normalSetTimeout(() => undefined, delay);
+    }
+    return normalSetTimeout(callback, delay);
+  }) as typeof setTimeout);
+  try {
+    const release = broker.subscribe('plugin.status', () => undefined);
+    release();
+    expect(subscribeMethods(host)).toEqual(['events.subscribe']);
+    expect(expire).toBeDefined();
+    expire?.();
+    expect(subscribeMethods(host)).toEqual(['events.subscribe', 'events.unsubscribe']);
+    host.respond('events.subscribe', true);
+    host.respond('events.unsubscribe', true);
+    expect(subscribeMethods(host)).toEqual(['events.subscribe', 'events.unsubscribe']);
+  } finally {
+    timer.mockRestore();
+    broker.dispose();
+  }
 });
 
 test('host locale and theme watchers do not publish an older initial snapshot', async () => {
@@ -488,6 +517,47 @@ test('guide announcements wait for the host event subscription and use the lates
   host.respond('guides.announce', true);
   host.event('host.tour-start', guide.id);
   expect(started).toEqual([guide.id]);
+  broker.dispose();
+  host.respond('events.unsubscribe', true);
+});
+
+test('a guide retries an ordinary transient rejection without losing its metadata', async () => {
+  const host = iframeFixture();
+  const broker = createBrokerClient();
+  const release = broker.onTourStart(() => undefined);
+  const guides = [{ id: 'intro', title: 'Intro', description: 'Getting started', steps: 2 }];
+  broker.announceGuides(guides);
+  host.respond('events.subscribe', true);
+  host.respond('guides.announce', null, false, 'plugin broker admission full');
+  await Bun.sleep(130);
+  expect(host.requests.filter(({ method }) => method === 'guides.announce')).toHaveLength(2);
+  expect(host.requests.at(-1)).toMatchObject({ method: 'guides.announce', params: { guides } });
+  host.respond('guides.announce', true);
+  await Promise.resolve();
+
+  broker.announceGuides([]);
+  expect(host.requests.at(-1)).toMatchObject({ method: 'guides.announce', params: { guides: [] } });
+  release();
+  host.respond('events.unsubscribe', true);
+  host.respond('guides.announce', true);
+  broker.dispose();
+});
+
+test('publishing a new guide snapshot replaces stale retry work', async () => {
+  const host = iframeFixture();
+  const broker = createBrokerClient();
+  broker.onTourStart(() => undefined);
+  const original = { id: 'intro', title: 'Intro', description: 'Getting started', steps: 2 };
+  broker.announceGuides([original]);
+  host.respond('events.subscribe', true);
+  host.respond('guides.announce', null, false, 'plugin broker admission full');
+  await Promise.resolve();
+  const latest = { ...original, title: 'Comenzar' };
+  broker.announceGuides([latest]);
+  expect(host.requests.at(-1)).toMatchObject({ method: 'guides.announce', params: { guides: [latest] } });
+  host.respond('guides.announce', true);
+  await Bun.sleep(130);
+  expect(host.requests.filter(({ method }) => method === 'guides.announce')).toHaveLength(2);
   broker.dispose();
   host.respond('events.unsubscribe', true);
 });

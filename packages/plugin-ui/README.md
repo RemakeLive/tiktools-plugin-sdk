@@ -110,12 +110,17 @@ Supported button actions are `save-settings`, `execute-action`, `open-modal`,
 `executeAction` callback returning `{ ok: false, error?, summary? }` reports
 the failure beside the button; a successful retry removes it. The handle exposes `showTab`,
 `openModal`, `closeModal`, `setText`, `updateSettings` and `destroy`, which is
-also the contract tour `prepare` hooks should use.
+also the contract tour `prepare` hooks should use. A select without a stored
+option stays unset. A control whose settings path cannot be edited is disabled
+and explains why; apps may localize that description with
+`unavailableSettingLabel` in the kit context.
 
 `@tiktools/plugin-ui/guides` completes the replacement for iframe-owned plugin
 guides: `registerPluginGuide` announces catalog metadata through the broker,
 re-announces on host locale changes, starts the local sandboxed tour when the
-host catalog requests its id, and owns cleanup. Guide execution still uses
+host catalog requests its id, and owns cleanup. Register guides with unique
+IDs on the same broker to publish them together, and call `dispose()` when
+removing a guide. Guide execution still uses
 `@tiktools/plugin-ui/tour` inside the plugin document.
 
 ## Sandboxed tours

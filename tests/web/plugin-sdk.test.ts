@@ -122,7 +122,7 @@ test('the manifest schema accepts host UI defaults and changelog extension varia
       changelog: { pattern: string };
     };
   } = JSON.parse(readFileSync(schemaPath, 'utf8'));
-  expect(schema.properties.ui.required ?? []).toEqual([]);
+  expect(schema.properties.ui.required).toEqual(['pages']);
   expect(schema.properties.ui.properties.apiVersion.const).toBe(1);
   expect(schema.properties.ui.properties.mode.enum).toEqual(['declarative', 'webview']);
   const suffix = new RegExp(schema.properties.changelog.pattern);
@@ -168,4 +168,50 @@ test('category validation allows the host trim and ASCII normalization without o
   const manifest = { schemaVersion: 3, id: 'acme.demo', name: 'Demo', version: '1.0.0', runtime: 'declarative' };
   expect(check({ ...manifest, categories: [' Audio ', '\tCHAT\n', '\u0085AI\u3000'] })).toBe(true);
   expect(check({ ...manifest, categories: ['Podcast'] })).toBe(false);
+});
+
+test('manifest UI validates host defaults and page body/entry rules', () => {
+  const schema = JSON.parse(readFileSync(join(import.meta.dir, '../../packages/plugin-sdk/plugin.schema.json'), 'utf8'));
+  const check = new Ajv2020({ strictRequired: false }).compile(schema);
+  const manifest = { schemaVersion: 3, id: 'acme.demo', name: 'Demo', version: '1.0.0', runtime: 'declarative' };
+  const page = { id: 'main', title: { default: 'Settings' } };
+  const withBody = { ...page, body: { type: 'stack', children: [] } };
+  const webview = { mode: 'webview', entry: 'ui/dist/index.html', pages: [page] };
+  for (const ui of [
+    { pages: [withBody] },
+    { apiVersion: 1, mode: 'declarative', entry: null, pages: [withBody] },
+    webview,
+    { ...webview, pages: [{ ...page, body: null }] },
+  ]) {
+    expect(check({ ...manifest, ui }), JSON.stringify(check.errors)).toBe(true);
+  }
+  for (const ui of [
+    {}, { pages: [] }, { pages: Array.from({ length: 17 }, (_, i) => ({ ...withBody, id: `page-${i}` })) },
+    { pages: [page] }, { entry: 'ui/index.html', pages: [withBody] },
+    { ...webview, entry: undefined }, { ...webview, pages: [withBody] },
+    { ...webview, entry: 'assets/index.html' }, { ...webview, entry: 'ui/dist/index.js' },
+  ]) {
+    expect(check({ ...manifest, ui }), JSON.stringify(ui)).toBe(false);
+  }
+});
+
+test('native library metadata follows the selected provider, defaulting to npm', () => {
+  const schema = JSON.parse(readFileSync(join(import.meta.dir, '../../packages/plugin-sdk/plugin.schema.json'), 'utf8'));
+  const check = new Ajv2020({ strictRequired: false }).compile(schema);
+  const manifest = {
+    schemaVersion: 3, id: 'acme.demo', name: 'Demo', version: '1.0.0', runtime: 'napi-vm', entry: 'dist/plugin.js',
+  };
+  const base = { package: 'fixture-pkg', version: '1.2.3' };
+  const github = { provider: 'github', repo: 'acme/demo', tag: 'v1.2.3', binary: 'demo' };
+  for (const entry of [base, { ...base, provider: 'npm' }, { ...base, ...github }]) {
+    expect(check({ ...manifest, nativeLibs: [entry] }), JSON.stringify(check.errors)).toBe(true);
+  }
+  for (const entry of [
+    { ...base, provider: 'github' }, { ...base, ...github, repo: undefined },
+    { ...base, ...github, tag: undefined }, { ...base, ...github, binary: undefined },
+    { ...base, ...github, repo: 'acme' }, { ...base, ...github, tag: '' }, { ...base, ...github, binary: '' },
+    { ...base, repo: github.repo }, { ...base, provider: 'npm', binary: github.binary },
+  ]) {
+    expect(check({ ...manifest, nativeLibs: [entry] }), JSON.stringify(entry)).toBe(false);
+  }
 });

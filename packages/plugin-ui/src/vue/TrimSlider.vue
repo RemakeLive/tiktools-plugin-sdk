@@ -38,8 +38,10 @@ const endPercent = computed(() => limit.value > 0 ? (end.value / limit.value) * 
 const selectionPercent = computed(() => Math.max(0, endPercent.value - startPercent.value));
 
 const minStart = computed(() => Math.max(0, end.value - MAX_SELECTION_SECONDS));
-const maxStart = computed(() => Math.max(minStart.value, end.value - minimumSelection.value));
-const minEnd = computed(() => Math.min(limit.value, startTime.value + minimumSelection.value));
+// Keep preexisting short selections inside the advertised bounds. A thumb
+// can expand such a selection, but cannot shrink it or move the other thumb.
+const maxStart = computed(() => Math.max(startTime.value, end.value - minimumSelection.value));
+const minEnd = computed(() => Math.min(end.value, startTime.value + minimumSelection.value));
 const maxEnd = computed(() => Math.min(limit.value, startTime.value + MAX_SELECTION_SECONDS));
 
 function clamp(value: number, min: number, max: number): number {
@@ -63,7 +65,7 @@ function updateThumb(thumb: Thumb, value: number): void {
   const maxDuration = Math.min(MAX_SELECTION_SECONDS, remaining);
   // An initial track selection shorter than the minimum can still be edited.
   // Moving its start does not extend the untouched end to enforce that minimum.
-  const minDuration = Math.min(minimumSelection.value, Math.max(0, nextEnd - minStart.value), maxDuration);
+  const minDuration = Math.min(minimumSelection.value, selectionDuration.value, maxDuration);
   let duration = clamp(nextEnd - nextStart, minDuration, maxDuration);
   // Recomposition can round up even when the duration itself is in bounds.
   // Keep the untouched endpoint within machine precision, never above the track.

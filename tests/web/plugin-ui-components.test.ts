@@ -320,3 +320,92 @@ test('trim bounds stay exact at fractional starts and on short tracks', async ()
     }
   }
 });
+
+test('an initially unset select shows no saved choice and can commit its only enabled option', () => {
+  const root = fixture();
+  const view = renderPluginUi(root, { nodes: [
+    { type: 'select', key: 'choice', bind: 'settings.choice', options: [{ value: 'only', label: 'Only' }] },
+  ] }, { settings: {} });
+  try {
+    const select = query<HTMLSelectElement>(root, '#choice');
+    expect(select.selectedIndex).toBe(0);
+    expect(view.state).toEqual({});
+    select.value = 'only';
+    select.dispatchEvent(new Event('change'));
+    expect(view.state).toEqual({ choice: 'only' });
+  } finally {
+    view.destroy();
+  }
+});
+
+test('a binding blocked by the current configuration is disabled and re-enabled on update', () => {
+  const root = fixture();
+  const view = renderPluginUi(root, { nodes: [
+    { type: 'input', key: 'parent', bind: 'settings.profile' },
+    { type: 'input', key: 'child', bind: 'settings.profile.name' },
+  ] }, { settings: { profile: null }, unavailableSettingLabel: 'Unavailable in this profile' });
+  try {
+    const child = query<HTMLInputElement>(root, '#child');
+    const feedback = query<HTMLElement>(root, `#${child.getAttribute('aria-describedby')}`);
+    expect(child.disabled).toBe(true);
+    expect(feedback.hidden).toBe(false);
+    expect(feedback.textContent).toBe('Unavailable in this profile');
+    child.value = 'ignored';
+    child.dispatchEvent(new Event('input'));
+    expect(view.state).toEqual({ profile: null });
+
+    view.updateSettings({ profile: { name: 'First' } });
+    expect(child.value).toBe('First');
+    expect(child.disabled).toBe(false);
+    expect(child.hasAttribute('aria-describedby')).toBe(false);
+    expect(feedback.hidden).toBe(true);
+
+    const parent = query<HTMLInputElement>(root, '#parent');
+    parent.value = 'new format';
+    parent.dispatchEvent(new Event('input'));
+    expect(child.disabled).toBe(true);
+    expect(view.state).toEqual({ profile: 'new format' });
+  } finally {
+    view.destroy();
+  }
+});
+
+test('an unknown initial tab falls back to the first available panel', async () => {
+  const root = fixture();
+  const view = renderPluginUi(root, { nodes: [
+    { type: 'tabs', key: 'settings', active: 'removed', tabs: [
+      { id: 'general', label: 'General', children: [] },
+      { id: 'other', label: 'Other', children: [] },
+    ] },
+  ] }, { settings: {} });
+  try {
+    await Promise.resolve();
+    expect([...root.querySelectorAll('[role=tab]')].map((tab) => tab.getAttribute('aria-selected'))).toEqual(['true', 'false']);
+    expect([...root.querySelectorAll<HTMLElement>('[role=tabpanel]')].map((panel) => panel.hidden)).toEqual([false, true]);
+  } finally {
+    view.destroy();
+  }
+});
+
+test('short trim ranges advertise both thumbs inside their limits and only expand', async () => {
+  const trim = mountTrim(5, 1, 30);
+  try {
+    expect(trim.startThumb.getAttribute('aria-valuemax')).toBe('5');
+    expect(trim.endThumb.getAttribute('aria-valuemin')).toBe('6');
+    press(trim.startThumb, 'ArrowRight');
+    press(trim.endThumb, 'ArrowLeft');
+    await nextTick();
+    expect(trim.start.value).toBe(5);
+    expect(trim.duration.value).toBe(1);
+    press(trim.startThumb, 'ArrowLeft');
+    await nextTick();
+    expect(trim.start.value).toBe(4.9);
+    expect(trim.start.value + trim.duration.value).toBe(6);
+    press(trim.endThumb, 'ArrowRight');
+    await nextTick();
+    expect(trim.start.value).toBe(4.9);
+    expect(trim.start.value + trim.duration.value).toBe(6.1);
+  } finally {
+    trim.app.unmount();
+  }
+});
