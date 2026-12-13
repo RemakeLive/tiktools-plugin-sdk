@@ -10,6 +10,18 @@ Once the workflow is on the default branch, run **Standalone toolchain pilot** m
 
 For a local rerun, the workflow pins a [standalone toolchain snapshot](https://github.com/RemakeLive/tiktools-plugin-sdk/tree/681c3da3503bd5e654d4a6e2fd2ab3383308ee14), [catalog revision](https://github.com/nglmercer/plugins-example-tiktools/tree/bad5d81bb9eb756cec2a19b5a74ab2dbadb22cd3), and [host revision](https://github.com/RemakeLive/TikTools-app/tree/21ec46233aaf82631f0620490907173e7e293542). Check out those three commits separately, install Rust 1.100.1 and Python 3.9+, and use the commands below. On Windows, open Git Bash from the MSVC x64 Developer Command Prompt and choose a short build path. The script selects the absolute MSVC linker instead of Git Bash’s `link.exe`. Use a new output directory on each invocation.
 
+Place the checkouts side by side. `pilot-verification` is the checkout containing this guide and the verification scripts; it is separate from the pinned toolchain checkout.
+
+```text
+pilot-workspace/
+  pilot-verification/  # this checkout; run the Bash script here
+  pilot-toolchain/     # pinned toolchain snapshot
+  pilot-catalog/       # pinned catalog revision
+  pilot-host/          # pinned host revision
+```
+
+Run the commands below from `pilot-workspace/pilot-verification`.
+
 ```bash
 set -eu
 case "$(python -c 'import sys; print(sys.platform)')" in
