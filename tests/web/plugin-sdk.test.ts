@@ -176,7 +176,10 @@ test('manifest UI validates host defaults and page body/entry rules', () => {
   const check = new Ajv2020({ strictRequired: false }).compile(schema);
   const manifest = { schemaVersion: 3, id: 'acme.demo', name: 'Demo', version: '1.0.0', runtime: 'declarative' };
   const page = { id: 'main', title: { default: 'Settings' } };
-  const withBody = { ...page, body: { type: 'stack', children: [] } };
+  const withBody = { ...page, body: {
+    type: 'stack',
+    children: [{ type: 'text', text: { default: 'Plugin settings' } }],
+  } };
   const webview = { mode: 'webview', entry: 'ui/dist/index.html', pages: [page] };
   for (const ui of [
     { pages: [withBody] },
