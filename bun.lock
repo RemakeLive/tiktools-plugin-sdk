@@ -22,7 +22,7 @@
       "name": "@tiktools/plugin-ui",
       "version": "4.4.8",
       "dependencies": {
-        "@remakelive/tour-engine": "https://github.com/RemakeLive/tour-engine/releases/download/v0.2.0/remakelive-tour-engine-0.2.0.tgz",
+        "@remakelive/tour-engine": "https://github.com/RemakeLive/tour-engine/releases/download/v0.2.1/remakelive-tour-engine-0.2.1.tgz",
       },
       "peerDependencies": {
         "vue": ">=3.4.0",
@@ -40,7 +40,7 @@
 
     "@jridgewell/sourcemap-codec": ["@jridgewell/sourcemap-codec@1.6.0", "", {}, "sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw=="],
 
-    "@remakelive/tour-engine": ["@remakelive/tour-engine@https://github.com/RemakeLive/tour-engine/releases/download/v0.2.0/remakelive-tour-engine-0.2.0.tgz", {}, "sha512-nuHyZEtqR6wxgbXkGCZWdP3fKOHwv/rDLZrUuqU219tjXVg5z/MeGidfDEAlBsUubEsIDLftCXmEtHB7TNbsSQ=="],
+    "@remakelive/tour-engine": ["@remakelive/tour-engine@https://github.com/RemakeLive/tour-engine/releases/download/v0.2.1/remakelive-tour-engine-0.2.1.tgz", {}, "sha512-7fDKv4ZG8flR7aIQekBjbHukIceAvPFlChpQ1x7BbBgnzh7UkSgSH+5g6qe/tGyTGhUKciXULDK/7PRnK+1Hyg=="],
 
     "@tiktools/plugin-sdk": ["@tiktools/plugin-sdk@workspace:packages/plugin-sdk"],
 

@@ -33,7 +33,7 @@
     "src/recipes.css"
   ],
   "dependencies": {
-    "@remakelive/tour-engine": "https://github.com/RemakeLive/tour-engine/releases/download/v0.2.0/remakelive-tour-engine-0.2.0.tgz"
+    "@remakelive/tour-engine": "https://github.com/RemakeLive/tour-engine/releases/download/v0.2.1/remakelive-tour-engine-0.2.1.tgz"
   },
   "peerDependencies": {
     "vue": ">=3.4.0"

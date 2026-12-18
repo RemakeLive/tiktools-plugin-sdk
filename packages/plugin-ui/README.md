@@ -137,9 +137,11 @@ API inside the plugin document. `startTour` injects a tour-specific stylesheet
 once per document. TikTools serves the bundled module from the existing host
 resource path so packaged webviews can load it under the plugin CSP.
 
-The adapter pins Tour Engine 0.2.0. A new tour stops the previous one in the same
+The adapter pins Tour Engine 0.2.1. A new tour stops the previous one in the same
 document. Controlled hosts must call `stop()` when they handle dismissal; a
 missing-target callback returning `false` pauses until `moveTo()` or `stop()`.
+When a visible external modal interrupts a tour, focus stays in that modal rather
+than returning to the tour's invoker.
 
 The engine supports the guide patterns a plugin settings UI normally needs:
 
