@@ -98,6 +98,130 @@ test('a reset selection can explicitly save the first enabled option', async () 
   }
 });
 
+test('declarative controls save edits without materializing an unset selection', async () => {
+  const root = fixture();
+  const saved: unknown[] = [];
+  const view = renderPluginUi(root, { nodes: [
+    { type: 'input', key: 'server-url', bind: 'settings.serverUrl', label: 'Server URL' },
+    { type: 'checkbox', key: 'enabled', bind: 'settings.enabled', label: 'Enable automation' },
+    { type: 'select', key: 'voice', bind: 'settings.voice', label: 'Voice quality', options: [
+      { value: 'standard', label: 'Standard' },
+      { value: 'quality', label: 'Quality' },
+    ] },
+    { type: 'button', key: 'save', title: 'Save', action: { type: 'save-settings' } },
+  ] }, { settings: { serverUrl: 'http://127.0.0.1:8080', enabled: false }, saveSettings: (values) => { saved.push(values); } });
+  try {
+    const server = query<HTMLInputElement>(root, '#server-url');
+    const enabled = query<HTMLInputElement>(root, '#enabled');
+    const voice = query<HTMLSelectElement>(root, '#voice');
+    const save = query<HTMLButtonElement>(root, '#save');
+    expect(server.value).toBe('http://127.0.0.1:8080');
+    expect(enabled.checked).toBe(false);
+    expect(voice.value).toBe('');
+    expect(voice.selectedOptions[0]?.disabled).toBe(true);
+
+    server.value = 'http://localhost:9000';
+    server.dispatchEvent(new Event('input', { bubbles: true }));
+    enabled.checked = true;
+    enabled.dispatchEvent(new Event('change', { bubbles: true }));
+    save.click();
+    expect(saved).toEqual([{ serverUrl: 'http://localhost:9000', enabled: true }]);
+    await Promise.resolve();
+
+    voice.value = 'standard';
+    voice.dispatchEvent(new Event('change', { bubbles: true }));
+    save.click();
+    expect(saved[1]).toEqual({ serverUrl: 'http://localhost:9000', enabled: true, voice: 'standard' });
+    await Promise.resolve();
+    expect(save.disabled).toBe(false);
+  } finally {
+    view.destroy();
+  }
+});
+
+test('hash-routed tabs follow initial, returned and cleared routes and modal actions use stable keys', async () => {
+  const root = fixture();
+  const hash = window.location.hash;
+  window.location.hash = '#advanced';
+  const view = renderPluginUi(root, { nodes: [
+    { type: 'tabs', key: 'settings-tabs', hash: true, tabs: [
+      { id: 'general', label: 'General', children: [] },
+      { id: 'advanced', label: 'Advanced', children: [
+        { type: 'button', key: 'open-settings', title: 'Open settings', action: { type: 'open-modal', target: 'settings-modal' } },
+      ] },
+    ] },
+    { type: 'modal', key: 'settings-modal', title: 'Modal settings', children: [
+      { type: 'button', key: 'close-settings', title: 'Close settings', action: { type: 'close-modal', target: 'settings-modal' } },
+    ] },
+  ] }, { settings: {} });
+  try {
+    const general = query<HTMLButtonElement>(root, '[role=tab]:first-child');
+    const advanced = query<HTMLButtonElement>(root, '[role=tab]:last-child');
+    const dialog = query<HTMLDialogElement>(root, '#settings-modal');
+    const assertActive = (active: HTMLButtonElement, inactive: HTMLButtonElement): void => {
+      expect(active.getAttribute('aria-selected')).toBe('true');
+      expect(inactive.getAttribute('aria-selected')).toBe('false');
+      const panel = (button: HTMLButtonElement) => query<HTMLElement>(root, '#' + button.getAttribute('aria-controls'));
+      expect(panel(active).hidden).toBe(false);
+      expect(panel(inactive).hidden).toBe(true);
+    };
+    const applyLocation = (next: string): void => {
+      window.location.hash = next;
+      window.dispatchEvent(new window.HashChangeEvent('hashchange'));
+    };
+
+    await Promise.resolve();
+    assertActive(advanced, general);
+    general.click();
+    expect(window.location.hash).toBe('#general');
+    assertActive(general, advanced);
+
+    // Simulate the hashchange delivered by browser Back without relying on
+    // happy-dom history traversal or timer ordering.
+    applyLocation('#advanced');
+    assertActive(advanced, general);
+    query<HTMLButtonElement>(root, '#open-settings').click();
+    expect(dialog.open).toBe(true);
+    query<HTMLButtonElement>(root, '#close-settings').click();
+    expect(dialog.open).toBe(false);
+
+    view.openModal('settings-modal');
+    expect(dialog.open).toBe(true);
+    view.closeModal('settings-modal');
+    expect(dialog.open).toBe(false);
+    applyLocation('');
+    assertActive(general, advanced);
+    view.showTab('settings-tabs', 'advanced');
+    expect(window.location.hash).toBe('#advanced');
+    assertActive(advanced, general);
+  } finally {
+    view.destroy();
+    window.location.hash = hash;
+  }
+});
+
+test('kit mounts share one generated stylesheet and use semantic plugin classes', () => {
+  const first = fixture();
+  const second = fixture();
+  const definition = (key: string) => ({ nodes: [{ type: 'input' as const, key, bind: 'settings.name' }] });
+  const firstView = renderPluginUi(first, definition('first-name'), { settings: {} });
+  const secondView = renderPluginUi(second, definition('second-name'), { settings: {} });
+  try {
+    const styles = document.head.querySelectorAll('style#tiktools-plugin-ui-utilitycss');
+    expect(styles).toHaveLength(1);
+    expect(styles[0]?.textContent).toContain('.ui-plugin-root');
+    expect(styles[0]?.textContent).toContain('.ui-plugin-input');
+    for (const root of [first, second]) {
+      const container = query<HTMLElement>(root, '.ui-plugin-root');
+      expect([...container.classList].some((name) => name.startsWith('tk-'))).toBe(false);
+      expect(query<HTMLInputElement>(container, 'input').classList.contains('ui-plugin-input')).toBe(true);
+    }
+  } finally {
+    firstView.destroy();
+    secondView.destroy();
+  }
+});
+
 test('generated accessible IDs do not collide with public or compound keys', async () => {
   const root = fixture();
   const view = renderPluginUi(root, { nodes: [
