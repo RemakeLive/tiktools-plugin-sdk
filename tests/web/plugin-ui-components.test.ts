@@ -270,6 +270,7 @@ function mountTrim(initialStart: number, initialDuration: number, max: number) {
   app.mount(root);
   return {
     app,
+    root,
     start,
     duration,
     trackLength,
@@ -284,6 +285,53 @@ const press = (element: HTMLElement, key: string) => element.dispatchEvent(new K
 function pointer(target: EventTarget, type: string, pointerId: number, clientX: number, clientY = 0) {
   target.dispatchEvent(new PointerEvent(type, { pointerId, clientX, clientY, button: 0, bubbles: true }));
 }
+
+function trimLabels(root: HTMLElement): Array<string | null> {
+  return Array.from(root.querySelectorAll('.tk-trim__labels span'), label => label.textContent);
+}
+
+test('dragging the start shortens the duration at the end of a 30s source', async () => {
+  const trim = mountTrim(0, 30, 30);
+  try {
+    trim.track.getBoundingClientRect = () => new window.DOMRect(0, 0, 100, 24);
+    pointer(trim.track, 'pointerdown', 1, 100 / 3);
+    pointer(window, 'pointermove', 1, 100 / 3);
+    pointer(window, 'pointerup', 1, 100 / 3);
+    await nextTick();
+    expect(trimLabels(trim.root)).toEqual(['10.0s', '20.0s', '30.0s']);
+  } finally {
+    trim.app.unmount();
+  }
+});
+
+test('dragging the end caps the selection at the 30s reference limit', async () => {
+  const trim = mountTrim(10, 20, 80);
+  try {
+    trim.track.getBoundingClientRect = () => new window.DOMRect(0, 0, 100, 24);
+    pointer(trim.track, 'pointerdown', 1, 95);
+    pointer(window, 'pointermove', 1, 95);
+    pointer(window, 'pointerup', 1, 95);
+    await nextTick();
+    expect(trimLabels(trim.root)).toEqual(['10.0s', '30.0s', '40.0s']);
+  } finally {
+    trim.app.unmount();
+  }
+});
+
+test('dragging a thumb keeps tenth-of-a-second precision', async () => {
+  const trim = mountTrim(0, 30, 60);
+  try {
+    trim.track.getBoundingClientRect = () => new window.DOMRect(0, 0, 100, 24);
+    trim.endThumb.getBoundingClientRect = () => new window.DOMRect(42, 0, 16, 16);
+    pointer(trim.endThumb, 'pointerdown', 1, 56);
+    pointer(window, 'pointermove', 1, 26.5);
+    pointer(window, 'pointerup', 1, 26.5);
+    await nextTick();
+    expect(trimLabels(trim.root)).toEqual(['0.0s', '12.3s', '12.3s']);
+  } finally {
+    trim.app.unmount();
+  }
+});
 
 test('keyboard moves only the requested thumb within the exact track end and reactive ARIA bounds', async () => {
   const trim = mountTrim(1.04, 4, 10.06);
