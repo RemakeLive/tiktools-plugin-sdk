@@ -90,4 +90,14 @@ release artifacts or the minimum supported Rust version.
 - `@tiktools/plugin-sdk`: TypeScript guest helpers, the manifest schema and shared plugin ID corpus.
 - `@tiktools/plugin-ui`: Vue and DOM components, the broker client and the tour integration. TikTools retains control of the broker and supplies these modules to installed plugin frames. Packaging the SDK for authoring does not grant a plugin any additional permissions.
 
+Install both packages from a versioned [GitHub release](https://github.com/RemakeLive/tiktools-plugin-sdk/releases). No app checkout or npm publication is required:
+
+```sh
+bun add \
+  https://github.com/RemakeLive/tiktools-plugin-sdk/releases/download/web-sdk-v4.0.6-ui-v4.4.8/tiktools-plugin-sdk-4.0.6.tgz \
+  https://github.com/RemakeLive/tiktools-plugin-sdk/releases/download/web-sdk-v4.0.6-ui-v4.4.8/tiktools-plugin-ui-4.4.8.tgz
+```
+
+The GitHub tag includes both independently versioned packages: `web-sdk-v<SDK version>-ui-v<UI version>`. Push the matching tag from a reviewed commit to publish the two checked-in tarballs and `SHA256SUMS.txt`. Existing releases are not overwritten. npm publication is deferred.
+
 Run `bun ci`, `bun run check:web`, then `bun run pack:web`. The resulting tarballs are versioned independently from the Rust crates. Update the app and plugin catalog to the same exact artifact revision; do not pin a moving branch. Test the packaged exports, host resource regeneration and the catalog before removing the prior pin. The app owns the host security policy; none of its runtime is published here.

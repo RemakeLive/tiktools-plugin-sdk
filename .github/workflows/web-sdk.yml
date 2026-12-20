@@ -19,3 +19,47 @@ jobs:
       - run: bun run pack:web
       - name: Verify pinned package contents
         run: python3 scripts/check-web-artifacts.py distribution artifacts
+      - name: Stage verified GitHub release assets
+        if: startsWith(github.ref, 'refs/tags/web-sdk-v')
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          sdk_version=$(bun -p 'require("./packages/plugin-sdk/package.json").version')
+          ui_version=$(bun -p 'require("./packages/plugin-ui/package.json").version')
+          test "$RELEASE_TAG" = "web-sdk-v${sdk_version}-ui-v${ui_version}"
+          mkdir release-assets
+          cp "distribution/tiktools-plugin-sdk-${sdk_version}.tgz" \
+             "distribution/tiktools-plugin-ui-${ui_version}.tgz" release-assets/
+          (cd release-assets && sha256sum tiktools-*.tgz > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: startsWith(github.ref, 'refs/tags/web-sdk-v')
+        with:
+          name: web-sdk-release
+          path: release-assets/
+          if-no-files-found: error
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/web-sdk-v') && github.repository == 'RemakeLive/tiktools-plugin-sdk'
+    needs: test-and-pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-sdk-release
+          path: release-assets
+      - name: Publish verified GitHub release
+        run: |
+          (cd release-assets && sha256sum --check SHA256SUMS.txt)
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --draft --title "$RELEASE_TAG" \
+            --notes 'Install the attached versioned tarballs. These packages are not published to npm.' \
+            release-assets/tiktools-*.tgz release-assets/SHA256SUMS.txt
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir uploaded-assets
+          cmp release-assets/SHA256SUMS.txt uploaded-assets/SHA256SUMS.txt
+          (cd uploaded-assets && sha256sum --check SHA256SUMS.txt)
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false
