@@ -102,3 +102,4 @@ export function createHostView(root: HTMLElement, send: (event: ViewEvent) => vo
     clear() { root.replaceChildren(); },
   };
 }
+export { prepareHtmlView, buildHtmlGuest } from "./html.ts";
