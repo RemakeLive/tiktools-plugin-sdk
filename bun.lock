@@ -14,6 +14,10 @@
         "vue-tsc": "3.4.1",
       },
     },
+    "packages/host-view": {
+      "name": "@tiktools/host-view",
+      "version": "0.1.0",
+    },
     "packages/plugin-sdk": {
       "name": "@tiktools/plugin-sdk",
       "version": "4.0.6",
@@ -41,6 +45,8 @@
     "@jridgewell/sourcemap-codec": ["@jridgewell/sourcemap-codec@1.6.0", "", {}, "sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw=="],
 
     "@remakelive/tour-engine": ["@remakelive/tour-engine@https://github.com/RemakeLive/tour-engine/releases/download/v0.2.1/remakelive-tour-engine-0.2.1.tgz", {}, "sha512-7fDKv4ZG8flR7aIQekBjbHukIceAvPFlChpQ1x7BbBgnzh7UkSgSH+5g6qe/tGyTGhUKciXULDK/7PRnK+1Hyg=="],
+
+    "@tiktools/host-view": ["@tiktools/host-view@workspace:packages/host-view"],
 
     "@tiktools/plugin-sdk": ["@tiktools/plugin-sdk@workspace:packages/plugin-sdk"],
 
