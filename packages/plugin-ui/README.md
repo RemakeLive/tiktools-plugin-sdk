@@ -208,3 +208,17 @@ in Vue/HTML templates, static `class` attributes and static string literals in
 `:class`/`v-bind:class` bindings are scanned. Run
 `bun scripts/task.ts utility-css` after changing those classes and
 `bun scripts/task.ts utility-css:check` to verify the generated artifacts.
+
+## Experimental local Overlays
+
+Check `broker.overlaysV1` on your existing client before showing
+the editor. It is undefined in iframe and standalone mode and on native hosts
+that omit any required method. The native host decides which pages receive
+this capability and can reject a call even after injection.
+
+The optional `OverlaysV1` interface provides `status()`, `documentsList()`,
+`documentsGet({ id })`, `documentsCreate({ kind })`,
+`documentsSave({ id, title, template, behavior })` (omit `id` for a new
+document), `documentsDelete({ id })` and `copyDocumentUrl({ id })`.
+The host copies the URL and returns only `{ ok }`. Keep preview and cloud
+backup disabled. Neither operation is supported by this interface.

@@ -1,6 +1,6 @@
 {
   "name": "@tiktools/plugin-ui",
-  "version": "4.4.8",
+  "version": "4.5.0-experimental.0",
   "description": "Restricted broker client and shared UI kit for TikTools webview plugin UIs",
   "license": "MIT",
   "type": "module",
