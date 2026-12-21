@@ -7,7 +7,7 @@
     "packages/*"
   ],
   "scripts": {
-    "check:web": "vue-tsc --noEmit -p packages/plugin-sdk && vue-tsc --noEmit -p packages/plugin-ui && bun test --preload ./tests/web/setup-dom.ts tests/web",
+    "check:web": "tsc --noEmit -p packages/host-view && vue-tsc --noEmit -p packages/plugin-sdk && vue-tsc --noEmit -p packages/plugin-ui && bun test --preload ./tests/web/setup-dom.ts tests/web",
     "pack:web": "bun scripts/pack-web.ts"
   },
   "devDependencies": {
