@@ -961,3 +961,58 @@ test('retiring a broker during settings serialization sends no settings request'
   await expect(Promise.race([result, Bun.sleep(5).then(() => 'still pending')])).resolves.toBe('broker disposed');
   expect(host.requests).toEqual([]);
 });
+
+test('overlays require the complete native surface and never use the iframe transport', () => {
+  const postMessage = mock(() => undefined);
+  for (const tiktools of [undefined, nativeTikTools(), { ...nativeTikTools(), overlaysV1: { status() {} } }]) {
+    installWindow({ parent: { postMessage }, tiktools, addEventListener() {}, removeEventListener() {} });
+    const broker = createBrokerClient();
+    expect(broker.overlaysV1).toBeUndefined();
+    broker.dispose();
+  }
+  expect(postMessage).not.toHaveBeenCalled();
+});
+
+test('overlays expose only local native operations and reject calls after disposal', async () => {
+  const source = { title: 'Chat', behavior: { type: 'chat-list', limit: 10 }, template: '<div />' };
+  const doc = { id: 'one', ...source, css: '', updatedAt: 1 };
+  const summary = { id: doc.id, title: doc.title, behaviorType: 'chat-list', hasScript: false, updatedAt: 1 };
+  const saved = { id: doc.id, css: '', updatedAt: 1, diagnostics: [] };
+  const native = {
+    status: async () => ({ state: 'ready', port: 17452, error: null, extra: true }),
+    documentsList: async () => [summary],
+    documentsGet: mock(async () => doc),
+    documentsCreate: mock(async () => doc),
+    documentsSave: mock(async () => saved),
+    documentsDelete: mock(async () => ({ ok: true })),
+    copyDocumentUrl: mock(async () => ({ ok: true, url: 'unused' })),
+    previewDocument() {},
+    backupDocument() {},
+  };
+  installWindow({
+    parent: {}, tiktools: { ...nativeTikTools(), overlaysV1: native },
+    addEventListener() {}, removeEventListener() {},
+  });
+  const broker = createBrokerClient();
+  const api = broker.overlaysV1!;
+  expect(Object.isFrozen(api)).toBe(true);
+  expect('previewDocument' in api).toBe(false);
+  expect('backupDocument' in api).toBe(false);
+  expect(await api.status()).toEqual({ state: 'ready', port: 17452, error: null });
+  expect(await api.documentsList()).toEqual([summary]);
+  expect(await api.documentsGet(doc)).toEqual(doc);
+  expect(native.documentsGet).toHaveBeenCalledWith({ id: doc.id });
+  expect(await api.documentsCreate({ kind: 'chat' })).toEqual(doc);
+  expect(native.documentsCreate).toHaveBeenCalledWith({ kind: 'chat' });
+  expect(await api.documentsSave(source)).toEqual(saved);
+  expect(await api.documentsSave(doc)).toEqual(saved);
+  expect(native.documentsSave.mock.calls).toEqual([[source], [{ id: doc.id, ...source }]]);
+  expect(await api.copyDocumentUrl(doc)).toEqual({ ok: true });
+  expect(native.copyDocumentUrl).toHaveBeenCalledWith({ id: doc.id });
+  native.documentsDelete.mockRejectedValueOnce(new Error('host unavailable'));
+  await expect(api.documentsDelete(doc)).rejects.toThrow('host unavailable');
+  expect(native.documentsDelete).toHaveBeenCalledWith({ id: doc.id });
+  broker.dispose();
+  await expect(api.documentsDelete(doc)).rejects.toThrow('broker disposed');
+  expect(native.documentsDelete).toHaveBeenCalledTimes(1);
+});

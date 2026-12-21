@@ -93,7 +93,91 @@ export type MediaPickResult =
   | { type: 'file'; file: MediaFileResult }
   | { type: 'directory'; directory: { referenceVersion: number; path: string; name: string } };
 
+export type OverlayKind = 'follow' | 'gift' | 'chat' | 'share' | 'subscribe' | 'likes' | 'ranking' | 'reveal';
+
+export interface OverlayStatus {
+  state: 'missing' | 'disabled' | 'stopped' | 'starting' | 'credential-unavailable' | 'assets-missing' | 'unreachable' | 'ready';
+  port: number;
+  error: null;
+}
+
+export interface OverlayDocumentSummary {
+  id: string;
+  title: string;
+  behaviorType: string;
+  hasScript: boolean;
+  updatedAt: number;
+}
+
+export interface OverlayDocument {
+  id: string;
+  title: string;
+  template: string;
+  behavior: Record<string, unknown>;
+  css: string;
+  updatedAt: number;
+}
+
+export interface OverlaySaveResult {
+  id: string;
+  diagnostics: { message: string; line?: number; column?: number }[];
+  css: string;
+  updatedAt: number;
+}
+
+type Source = Pick<OverlayDocument, 'title' | 'template' | 'behavior'>;
+type DocumentId = { id: string };
+
+/** Experimental native local documents only. Preview and backup are unsupported. */
+export interface OverlaysV1 {
+  status(): Promise<OverlayStatus>;
+  documentsList(): Promise<OverlayDocumentSummary[]>;
+  documentsGet(input: DocumentId): Promise<OverlayDocument>;
+  documentsCreate(input: { kind: OverlayKind }): Promise<OverlayDocument>;
+  documentsSave(input: Source & Partial<DocumentId>): Promise<OverlaySaveResult>;
+  documentsDelete(input: DocumentId): Promise<{ ok: boolean }>;
+  copyDocumentUrl(input: DocumentId): Promise<{ ok: boolean }>;
+}
+
+function nativeOverlays(api: OverlaysV1 | undefined, disposed: () => boolean): OverlaysV1 | undefined {
+  if (!api || typeof api !== 'object' || Array.isArray(api)) return undefined;
+  const methods = [
+    'status', 'documentsList', 'documentsGet', 'documentsCreate',
+    'documentsSave', 'documentsDelete', 'copyDocumentUrl',
+  ] as const;
+  if (!methods.every(name => typeof api[name] === 'function')) return undefined;
+
+  const active = (): OverlaysV1 => {
+    if (disposed()) throw new Error('broker disposed');
+    return api;
+  };
+
+  // Never forward additional host methods, request fields or clipboard contents.
+  return Object.freeze<OverlaysV1>({
+    async status() {
+      const { state, port } = await active().status();
+      return { state, port, error: null };
+    },
+    async documentsList() { return active().documentsList(); },
+    async documentsGet({ id }) { return active().documentsGet({ id }); },
+    async documentsCreate({ kind }) { return active().documentsCreate({ kind }); },
+    async documentsSave({ id, title, template, behavior }) {
+      const source = { title, template, behavior };
+      return active().documentsSave(id === undefined ? source : { id, ...source });
+    },
+    async documentsDelete({ id }) {
+      const { ok } = await active().documentsDelete({ id });
+      return { ok };
+    },
+    async copyDocumentUrl({ id }) {
+      const { ok } = await active().copyDocumentUrl({ id });
+      return { ok };
+    },
+  });
+}
+
 export interface NativeTikTools {
+  readonly overlaysV1?: OverlaysV1;
   settings: {
     get(): Promise<Record<string, unknown>>;
     set(values: Record<string, unknown>): Promise<Record<string, unknown>>;
@@ -459,6 +543,8 @@ function frameTopicRegistry(frame: Window): FrameTopicRegistry {
 
 export type BrokerTransport = 'native' | 'iframe' | 'unavailable';
 export class PluginBroker {
+  /** Absent unless the native host supplied every local document method. */
+  readonly overlaysV1?: OverlaysV1;
   private readonly native: NativeTikTools | undefined;
   private readonly embedded: boolean;
   private disposed = false;
@@ -480,6 +566,7 @@ export class PluginBroker {
 
   constructor() {
     this.native = nativeApi();
+    this.overlaysV1 = nativeOverlays(this.native?.overlaysV1, () => this.disposed);
     this.embedded = window.parent !== window;
     if (this.transport() === 'iframe') window.addEventListener('message', this.onMessage);
   }
