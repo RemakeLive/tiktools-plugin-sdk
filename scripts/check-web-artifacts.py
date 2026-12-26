@@ -1,32 +1,39 @@
-"""Compare package entries, ignoring compression and tar header timestamps."""
+"""Pin package contents independently of compression and tar timestamps."""
 
+import argparse
 import hashlib
-import sys
+import json
 import tarfile
 from pathlib import Path
 
+pins = Path(__file__).with_name("web-artifacts.json")
 
-def entries(package: Path) -> dict[str, tuple[int, str]]:
+
+def digest(package: Path) -> str:
+    entries = {}
     with tarfile.open(package, "r:gz") as archive:
-        result = {}
         for entry in archive:
-            if not entry.isfile() or entry.name in result:
+            if not entry.isfile() or entry.name in entries:
                 raise ValueError(f"Unexpected archive entry in {package.name}: {entry.name}")
             stream = archive.extractfile(entry)
             if stream is None:
                 raise ValueError(f"Could not read {entry.name}")
-            result[entry.name] = (entry.mode, hashlib.sha256(stream.read()).hexdigest())
-        if not result:
-            raise ValueError(f"Empty package: {package.name}")
-        return result
+            entries[entry.name] = [entry.mode, hashlib.sha256(stream.read()).hexdigest()]
+    if not entries:
+        raise ValueError(f"Empty package: {package.name}")
+    return hashlib.sha256(json.dumps(entries, sort_keys=True).encode()).hexdigest()
 
 
-distribution, generated = map(Path, sys.argv[1:])
-expected = {path.name: path for path in distribution.glob("*.tgz")}
-actual = {path.name: path for path in generated.glob("*.tgz")}
-if not expected or expected.keys() != actual.keys():
-    raise SystemExit("Generated SDK tarball names do not match the pinned distributions.")
-for name in sorted(expected):
-    if entries(expected[name]) != entries(actual[name]):
-        raise SystemExit(f"Generated package contents differ: {name}")
-    print(f"Identical entries: {name}")
+parser = argparse.ArgumentParser()
+parser.add_argument("directory", type=Path)
+parser.add_argument("--write", action="store_true")
+args = parser.parse_args()
+actual = {path.name: digest(path) for path in args.directory.glob("*.tgz")}
+if len(actual) != 2:
+    raise SystemExit("Expected exactly the web SDK and UI tarballs.")
+if args.write:
+    pins.write_text(json.dumps(actual, indent=2, sort_keys=True) + "\n", encoding="utf8")
+elif actual != json.loads(pins.read_text(encoding="utf8")):
+    raise SystemExit("Generated SDK package contents differ from the reviewed pins.")
+else:
+    print("Verified SDK and UI package contents.")

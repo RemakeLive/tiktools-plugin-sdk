@@ -17,8 +17,9 @@ jobs:
       - run: bun ci
       - run: bun run check:web
       - run: bun run pack:web
+      - run: bun run pack:host host-artifacts
       - name: Verify pinned package contents
-        run: python3 scripts/check-web-artifacts.py distribution artifacts
+        run: python3 scripts/check-web-artifacts.py artifacts
       - name: Stage verified GitHub release assets
         if: startsWith(github.ref, 'refs/tags/web-sdk-v')
         env:
@@ -28,8 +29,8 @@ jobs:
           ui_version=$(bun -p 'require("./packages/plugin-ui/package.json").version')
           test "$RELEASE_TAG" = "web-sdk-v${sdk_version}-ui-v${ui_version}"
           mkdir release-assets
-          cp "distribution/tiktools-plugin-sdk-${sdk_version}.tgz" \
-             "distribution/tiktools-plugin-ui-${ui_version}.tgz" release-assets/
+          cp "artifacts/tiktools-plugin-sdk-${sdk_version}.tgz" \
+             "artifacts/tiktools-plugin-ui-${ui_version}.tgz" release-assets/
           (cd release-assets && sha256sum tiktools-*.tgz > SHA256SUMS.txt)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: startsWith(github.ref, 'refs/tags/web-sdk-v')
