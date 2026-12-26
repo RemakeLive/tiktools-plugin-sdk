@@ -101,3 +101,12 @@ bun add \
 The GitHub tag includes both independently versioned packages: `web-sdk-v<SDK version>-ui-v<UI version>`. Push the matching tag from a reviewed commit to publish the two checked-in tarballs and `SHA256SUMS.txt`. Existing releases are not overwritten. npm publication is deferred.
 
 Run `bun ci`, `bun run check:web`, then `bun run pack:web`. The resulting tarballs are versioned independently from the Rust crates. Update the app and plugin catalog to the same exact artifact revision; do not pin a moving branch. Test the packaged exports, host resource regeneration and the catalog before removing the prior pin. The app owns the host security policy; none of its runtime is published here.
+
+### Offline plugin host
+
+Run `bun ci` and `bun run pack:host` to build the static browser modules
+for the desktop and local-web hosts. Publish the resulting
+`tiktools-plugin-ui-host-<UI version>.tgz` plus SHA256SUMS.txt on GitHub
+under `web-host-v<UI version>` at the matching SDK revision. Keep published
+versions immutable. The package contains Vue, the standalone legacy broker,
+the shared plugin-ui modules, the tour bundle and their license notices.

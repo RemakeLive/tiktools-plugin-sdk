@@ -17,6 +17,7 @@ jobs:
       - run: bun ci
       - run: bun run check:web
       - run: bun run pack:web
+      - run: bun run pack:host host-artifacts
       - name: Verify pinned package contents
         run: python3 scripts/check-web-artifacts.py distribution artifacts
       - name: Stage verified GitHub release assets
