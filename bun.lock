@@ -20,7 +20,7 @@
     },
     "packages/plugin-sdk": {
       "name": "@tiktools/plugin-sdk",
-      "version": "4.0.6",
+      "version": "4.0.7",
     },
     "packages/plugin-ui": {
       "name": "@tiktools/plugin-ui",
