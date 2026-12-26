@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dir, '..');
-const output = resolve(process.argv[2] ?? 'artifacts');
+const output = resolve(process.argv[2] ?? 'host-artifacts');
 const ui = join(root, 'packages/plugin-ui');
 const { version } = await Bun.file(join(ui, 'package.json')).json();
 const stage = await mkdtemp(join(tmpdir(), 'tiktools-host-'));
