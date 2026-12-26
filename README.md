@@ -110,3 +110,7 @@ for the desktop and local-web hosts. Publish the resulting
 under `web-host-v<UI version>` at the matching SDK revision. Keep published
 versions immutable. The package contains Vue, the standalone legacy broker,
 the shared plugin-ui modules, the tour bundle and their license notices.
+
+## Browser sources and WebViews
+
+[Overlay SDK](overlay-sdk/README.md) provides display projections, a source adapter and a read-only local browser viewer. From this checkout run `bun ci`, `bun run check:overlay` and `bun run pack:overlay`. Publish its archive and SHA256SUMS.txt on the matching overlay-sdk-v<version> GitHub release.

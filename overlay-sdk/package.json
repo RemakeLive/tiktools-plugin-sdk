@@ -1,0 +1,11 @@
+{
+  "name": "@tiktools/overlay-sdk",
+  "version": "0.1.0",
+  "description": "Read-only LIVE display events for browser sources, WebViews and Stage Engine",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
+  "bin": { "tiktools-overlay": "local.mjs" },
+  "files": ["dist", "local.mjs", "viewer.html", "viewer.js", "README.md", "LICENSE"]
+}

@@ -979,7 +979,7 @@ test('overlays expose only local native operations and reject calls after dispos
   const summary = { id: doc.id, title: doc.title, behaviorType: 'chat-list', hasScript: false, updatedAt: 1 };
   const saved = { id: doc.id, css: '', updatedAt: 1, diagnostics: [] };
   const native = {
-    status: async () => ({ state: 'ready', port: 17452, error: null, extra: true }),
+    status: async () => ({ state: 'ready', port: 19316, error: null, extra: true }),
     documentsList: async () => [summary],
     documentsGet: mock(async () => doc),
     documentsCreate: mock(async () => doc),
@@ -998,7 +998,7 @@ test('overlays expose only local native operations and reject calls after dispos
   expect(Object.isFrozen(api)).toBe(true);
   expect('previewDocument' in api).toBe(false);
   expect('backupDocument' in api).toBe(false);
-  expect(await api.status()).toEqual({ state: 'ready', port: 17452, error: null });
+  expect(await api.status()).toEqual({ state: 'ready', port: 19316, error: null });
   expect(await api.documentsList()).toEqual([summary]);
   expect(await api.documentsGet(doc)).toEqual(doc);
   expect(native.documentsGet).toHaveBeenCalledWith({ id: doc.id });
