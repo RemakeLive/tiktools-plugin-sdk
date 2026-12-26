@@ -55,3 +55,15 @@ test('loopback filters requests and forwards scoped, read-only frames', { timeou
   assert.equal(gift.detail.data.gift, 'Rose');
   assert.deepEqual(lost, [3]);
 });
+
+test('canonical subscriptions stay distinct from joins carrying a provider action', () => {
+  const target = new EventTarget();
+  const seen = [];
+  const stop = connectOverlay(webViewSource(target), signal => seen.push(signal.name));
+  for (const type of ['live.join', 'live.subscription']) {
+    const detail = { topic: 'live.event', data: { event: { type, id: type, data: { action: 3 } } } };
+    target.dispatchEvent(new CustomEvent(overlayEvent, { detail }));
+  }
+  stop();
+  assert.deepEqual(seen, ['join', 'subscribe']);
+});

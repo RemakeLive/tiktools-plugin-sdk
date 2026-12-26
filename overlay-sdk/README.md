@@ -3,7 +3,7 @@
 Install the overlay-sdk release archive from GitHub. The browser entry has no runtime dependencies. Use Node 22+ for the standalone viewer and local proxy.
 
 ```sh
-bun add https://github.com/RemakeLive/tiktools-plugin-sdk/releases/download/overlay-sdk-v0.1.0/tiktools-overlay-sdk-0.1.0.tgz
+bun add https://github.com/RemakeLive/tiktools-plugin-sdk/releases/download/overlay-sdk-v0.1.1/tiktools-overlay-sdk-0.1.1.tgz
 bun x --no-install tiktools-overlay --demo
 # With a running desktop or IPC host and the TikTools CLI on PATH
 tiktools api events --topics live.event | bun x --no-install tiktools-overlay --stdin

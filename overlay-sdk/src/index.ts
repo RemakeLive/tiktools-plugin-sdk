@@ -2,7 +2,7 @@
 export const overlayEvent = 'tiktools:overlay';
 export const overlayAction = 'overlay.show-alert';
 export const overlayVersion = 1;
-const liveTypes = new Set(['follow', 'gift', 'chat', 'like', 'share', 'subscribe', 'join', 'emote_chat']);
+const liveTypes = new Set(['follow', 'gift', 'chat', 'like', 'share', 'subscription', 'join', 'emote_chat']);
 const row = (v: unknown): Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : {};
 const text = (v: unknown, limit = 300) => typeof v === 'string' ? v.slice(0, limit) : '';
@@ -68,7 +68,7 @@ export function toSignal(input: unknown): OverlaySignal | undefined {
   if (!event) return;
   const { type, user, data, id } = event;
   return {
-    id, name: type === 'live.join' && data.action === 3 ? 'subscribe' : type.slice(5),
+    id, name: type === 'live.subscription' ? 'subscribe' : type.slice(5),
     data: { name: user.nickname || user.uniqueId, message: data.comment, gift: data.giftName,
       count: type === 'live.gift' ? data.repeatCount : data.count },
   };
