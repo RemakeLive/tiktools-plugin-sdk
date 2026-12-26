@@ -67,3 +67,24 @@ test('canonical subscriptions stay distinct from joins carrying a provider actio
   stop();
   assert.deepEqual(seen, ['join', 'subscribe']);
 });
+
+test('an active reader receives a burst in order across the drain boundary', { timeout: 5000 }, async t => {
+  const proxy = await startProxy();
+  t.after(() => proxy.close());
+  const events = new EventTarget();
+  const done = once(events, 'complete');
+  const ids = [];
+  const source = localSource(proxy.url, state => {
+    if (state !== 'connected') return;
+    for (let n = 0; n < 300; n++) {
+      proxy.publish({ topic: 'live.event', data: { event: { ...event, id: String(n) } } });
+    }
+  });
+  const stop = connectOverlay(source, signal => {
+    ids.push(signal.id);
+    if (ids.length === 300) events.dispatchEvent(new Event('complete'));
+  });
+  t.after(stop);
+  await done;
+  assert.deepEqual(ids, Array.from({ length: 300 }, (_, n) => String(n)));
+});

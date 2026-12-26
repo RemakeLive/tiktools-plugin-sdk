@@ -15,7 +15,7 @@ const assets = new Map([
 export async function startProxy({ origin, port = 0 } = {}) {
   if (origin && !/^http:\/\/127\.0\.0\.1:[0-9]{1,5}$/.test(origin)) throw Error('Expected a loopback origin');
   const key = randomBytes(32).toString('hex');
-  const clients = new Set();
+  const clients = new Map();
   const server = createServer((req, res) => {
     const host = '127.0.0.1:' + server.address().port;
     res.setHeader('Cache-Control', 'no-store');
@@ -39,7 +39,13 @@ export async function startProxy({ origin, port = 0 } = {}) {
     if (clients.size >= 16) return res.writeHead(503).end();
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
     res.flushHeaders();
-    clients.add(res);
+    const queue = [];
+    clients.set(res, queue);
+    res.on('drain', () => {
+      while (queue.length && !res.destroyed) {
+        if (!res.write(queue.shift())) break;
+      }
+    });
     res.on('close', () => clients.delete(res));
   });
   server.maxConnections = 48;
@@ -48,8 +54,14 @@ export async function startProxy({ origin, port = 0 } = {}) {
     server.listen(port, '127.0.0.1', resolve);
   });
   function send(line) {
-    for (const client of clients) {
-      if (!client.write(line)) client.destroy();
+    for (const [client, queue] of clients) {
+      if (client.destroyed) continue;
+      // A false write has already accepted the line. Queue only later lines
+      // and cap memory independently for each persistently slow viewer.
+      if (client.writableNeedDrain || queue.length) {
+        if (queue.length >= 512) client.destroy();
+        else queue.push(line);
+      } else client.write(line);
     }
   }
   const heartbeat = setInterval(() => send('\n'), 15000);
@@ -87,6 +99,7 @@ async function main() {
   }
   let pending = '';
   let dropping = false;
+  let processed = 0;
   process.stdin.setEncoding('utf8');
   try {
     for await (const chunk of process.stdin) {
@@ -98,6 +111,7 @@ async function main() {
         if (!dropping && pending) {
           try { proxy.publish(JSON.parse(pending)); } catch { /* Ignore malformed host lines. */ }
         }
+        if (++processed % 32 === 0) await new Promise(resolve => setImmediate(resolve));
         pending = '';
         dropping = false;
       }

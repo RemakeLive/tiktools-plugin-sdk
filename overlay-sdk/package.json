@@ -1,6 +1,6 @@
 {
   "name": "@tiktools/overlay-sdk",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Read-only LIVE display events for browser sources, WebViews and Stage Engine",
   "type": "module",
   "license": "MIT",
